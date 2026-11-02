@@ -433,7 +433,7 @@ class SihtericaController extends Controller
         }
 
         $employeeNames = $employees->mapWithKeys(fn ($e) => [
-            (int) $e->id => trim((string) $e->lastName . ' ' . (string) $e->firstName),
+            (int) $e->id => trim((string) $e->firstName . ' ' . (string) $e->lastName),
         ]);
 
         // Priority (high → low): manual > GO∩BO > iskorištenje(8/rad) > rješenje(GO) > attendance > BO
@@ -636,7 +636,7 @@ class SihtericaController extends Controller
             'employees' => $employees->map(fn ($e) => [
                 'id' => (int) $e->id,
                 'empID' => (int) $e->empID,
-                'full_name' => trim((string) $e->lastName . ' ' . (string) $e->firstName),
+                'full_name' => trim((string) $e->firstName . ' ' . (string) $e->lastName),
                 'department_id' => $e->dept !== null ? (int) $e->dept : null,
                 'can_edit' => $editableEmployeeIds === null || in_array((int) $e->id, $editableEmployeeIds, true),
             ])->values()->all(),

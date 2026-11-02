@@ -110,7 +110,7 @@ class PassGridPagesController extends Controller
             'employees' => $employees->map(fn ($employee) => [
                 'id' => (int) $employee->id,
                 'empID' => (int) $employee->empID,
-                'full_name' => trim((string) $employee->lastName . ' ' . (string) $employee->firstName),
+                'full_name' => trim((string) $employee->firstName . ' ' . (string) $employee->lastName),
                 'department_id' => $employee->dept !== null && $employee->dept !== '' ? (int) $employee->dept : null,
             ])->values()->all(),
             'grid' => app(PassMonthGridService::class)->build($rows),
