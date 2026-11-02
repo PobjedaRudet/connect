@@ -3,6 +3,7 @@
 use App\Http\Controllers\ApprovalController;
 use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\Admin\SihtericaAuditController;
+use App\Http\Controllers\Admin\UserPagesController;
 use App\Http\Controllers\EmployeeController;
 use App\Http\Controllers\HolidayController;
 use App\Http\Controllers\HR\AnnualLeaveApiController;
@@ -15,6 +16,7 @@ use App\Http\Controllers\HR\DepartmentShiftPagesController;
 use App\Http\Controllers\HR\EmployeePagesController;
 use App\Http\Controllers\HR\OvertimePagesController;
 use App\Http\Controllers\HR\OvertimeUsagePagesController;
+use App\Http\Controllers\HR\PassGridPagesController;
 use App\Http\Controllers\HR\PassSummaryPagesController;
 use App\Http\Controllers\HR\SihtericaController;
 use App\Http\Controllers\HR\StimulationPagesController;
@@ -93,6 +95,15 @@ Route::middleware(['auth', 'adminOnly'])->prefix('admin')->group(function () {
 
     Route::get('/sihterica-audit', [SihtericaAuditController::class, 'index'])
         ->name('admin.sihterica-audit');
+
+    Route::get('/korisnici', [UserPagesController::class, 'index'])
+        ->name('admin.korisnici');
+    Route::post('/korisnici', [UserPagesController::class, 'store'])
+        ->name('admin.korisnici.store');
+    Route::put('/korisnici/{user}', [UserPagesController::class, 'update'])
+        ->name('admin.korisnici.update');
+    Route::put('/korisnici/{user}/lozinka', [UserPagesController::class, 'resetPassword'])
+        ->name('admin.korisnici.lozinka');
 });
 
 // ╔═══════════════════════════════════════════════════════════════════════╗
@@ -257,6 +268,10 @@ Route::middleware('auth', 'adminOrFunkcije:HR,Šef HR,IT,Radnik, Šef PPZ,Šef f
         ->name('hr.izlaznice.auto.approve');
     Route::get('/hr/izlaznice-sumarno', [PassSummaryPagesController::class, 'index'])
         ->name('hr.izlaznice.sumarno');
+    Route::get('/hr/izlaznice-mjesec', [PassGridPagesController::class, 'index'])
+        ->name('hr.izlaznice.mjesec');
+    Route::get('/hr/izlaznice-mjesec/export', [PassGridPagesController::class, 'export'])
+        ->name('hr.izlaznice.mjesec.export');
     Route::patch('/passes/{pass}/type', [PassController::class, 'updateType'])->name('passes.updateType');
     Route::post('/passes/{pass}/confirm', [PassController::class, 'confirm'])->name('passes.confirm');
     Route::resource('passes', PassController::class);

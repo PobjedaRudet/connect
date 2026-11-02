@@ -10,6 +10,7 @@ const groups = [
       { label: 'Danas', href: route('hr.izlaznice.danas'), route: 'hr.izlaznice.danas' },
       { label: 'Odobravanje', href: route('hr.izlaznice.auto'), route: 'hr.izlaznice.auto' },
       { label: 'Sumarno', href: route('hr.izlaznice.sumarno'), route: 'hr.izlaznice.sumarno' },
+      { label: 'Po danima', href: route('hr.izlaznice.mjesec'), route: 'hr.izlaznice.mjesec' },
     ],
   },
   {

@@ -10,6 +10,7 @@ const sections = [
     items: [
       { title: 'Aktivne izlaznice', href: route('passes.active') },
       { title: 'Sumarno', href: route('hr.izlaznice.sumarno') },
+      { title: 'Po danima', href: route('hr.izlaznice.mjesec') },
     ],
   },
   {

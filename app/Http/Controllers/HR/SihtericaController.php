@@ -35,38 +35,42 @@ class SihtericaController extends Controller
 
     public function exportOsmice(Request $request, OsmiceExportService $exporter)
     {
-        $departmentId = (int) $request->query('department_id');
+        $departmentIds = $this->requestedDepartmentIds($request);
         $redirect = [
             'month' => $request->query('month'),
-            'department_id' => $departmentId > 0 ? (string) $departmentId : null,
+            'department_id' => $request->query('department_id'),
         ];
 
-        if ($departmentId <= 0 || !Department::query()->whereKey($departmentId)->exists()) {
+        $departments = Department::query()->whereIn('id', $departmentIds)->pluck('name', 'id');
+        if ($departmentIds === [] || $departments->count() !== count($departmentIds)) {
             return redirect()
                 ->route('hr.sihterica', array_filter($redirect))
                 ->with('error', 'Odaberite odjel. Svaki odjel ima svoj Osmice template.');
         }
 
-        if (!$this->canUseDepartment($request->user(), $departmentId)) {
-            return redirect()
-                ->route('hr.sihterica', array_filter($redirect))
-                ->with('error', 'Nemate pristup odabranom odjelu.');
+        foreach ($departmentIds as $departmentId) {
+            if (!$this->canUseDepartment($request->user(), $departmentId)) {
+                return redirect()
+                    ->route('hr.sihterica', array_filter($redirect))
+                    ->with('error', 'Nemate pristup odabranom odjelu.');
+            }
         }
 
-        if (!$exporter->hasTemplate($departmentId)) {
-            $name = (string) Department::query()->whereKey($departmentId)->value('name');
+        $names = array_map(fn (int $id): string => (string) $departments[$id], $departmentIds);
 
+        // Više odjela ide u jedan fajl: koristi se template prvog odabranog odjela koji ga ima.
+        $templateDepartmentId = collect($departmentIds)->first(fn (int $id): bool => $exporter->hasTemplate($id));
+        if ($templateDepartmentId === null) {
             return redirect()
                 ->route('hr.sihterica', array_filter($redirect))
-                ->with('error', 'Nema template-a za odjel ' . $name . '.');
+                ->with('error', 'Nema template-a za odjel ' . implode(' / ', $names) . '.');
         }
-
-        $name = (string) Department::query()->whereKey($departmentId)->value('name');
 
         return $exporter->download(
             $this->viewData($request),
-            $departmentId,
-            $name,
+            $departmentIds,
+            $names,
+            $templateDepartmentId,
             trim((string) $request->query('search', ''))
         );
     }
@@ -74,24 +78,75 @@ class SihtericaController extends Controller
     public function storeOsmiceTemplate(Request $request, OsmiceExportService $exporter)
     {
         $validated = $request->validate([
-            'department_id' => 'required|integer|exists:departments,id',
+            'department_ids' => 'required|array|min:1',
+            'department_ids.*' => 'integer|distinct|exists:departments,id',
             'template' => 'required|file|extensions:xlsx|max:10240',
         ]);
 
-        $departmentId = (int) $validated['department_id'];
-        if (!$this->canUseDepartment($request->user(), $departmentId)) {
-            return back()->with('error', 'Nemate pristup odabranom odjelu.');
+        $departmentIds = array_map('intval', $validated['department_ids']);
+        foreach ($departmentIds as $departmentId) {
+            if (!$this->canUseDepartment($request->user(), $departmentId)) {
+                return back()->with('error', 'Nemate pristup odabranom odjelu.');
+            }
         }
 
         try {
-            $exporter->storeTemplate($departmentId, $request->file('template'));
+            $exporter->storeTemplate($departmentIds, $request->file('template'));
         } catch (\RuntimeException $exception) {
             return back()->with('error', $exception->getMessage());
         }
 
-        $name = (string) Department::query()->whereKey($departmentId)->value('name');
+        $departments = Department::query()->whereIn('id', $departmentIds)->pluck('name', 'id');
+        $names = implode(' / ', array_map(fn (int $id): string => (string) $departments[$id], $departmentIds));
 
-        return back()->with('success', 'Template za odjel ' . $name . ' je sačuvan.');
+        return back()->with('success', count($departmentIds) > 1
+            ? 'Template za odjele ' . $names . ' je sačuvan.'
+            : 'Template za odjel ' . $names . ' je sačuvan.');
+    }
+
+    /**
+     * Odjeli za Osmice iz department_ids ("5,8"), inače department_id.
+     *
+     * @return list<int>
+     */
+    private function requestedDepartmentIds(Request $request): array
+    {
+        return $this->parseDepartmentIds($request->query('department_ids', $request->query('department_id')));
+    }
+
+    /**
+     * Admin filter na šihterici, kao resolveAdminDepartmentFilter, ali prima i više odjela ("5,8").
+     *
+     * @return list<int>|null  null = svi odjeli
+     */
+    private function resolveAdminDepartmentFilters(Request $request): ?array
+    {
+        if (!$request->query->has('department_id')) {
+            $default = $this->resolveDefaultAdminDepartmentId();
+
+            return $default !== null ? [$default] : null;
+        }
+
+        $requested = $this->parseDepartmentIds($request->query('department_id'));
+        $existing = Department::query()->whereIn('id', $requested)->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $departmentIds = array_values(array_filter($requested, fn (int $id) => in_array($id, $existing, true)));
+
+        return $departmentIds === [] ? null : $departmentIds;
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function parseDepartmentIds(mixed $raw): array
+    {
+        $values = is_array($raw) ? $raw : explode(',', (string) $raw);
+
+        return collect($values)
+            ->map(fn ($id) => (int) trim((string) $id))
+            ->filter(fn (int $id) => $id > 0)
+            ->unique()
+            ->values()
+            ->all();
     }
 
     /**
@@ -133,16 +188,16 @@ class SihtericaController extends Controller
         $user = $request->user();
         $canFilterByDepartment = $this->canFilterEmployeesByDepartment($user);
 
-        $departmentId = null;
+        $departmentIds = null;
         if ($canFilterByDepartment) {
-            $departmentId = $this->resolveAdminDepartmentFilter($request);
+            $departmentIds = $this->resolveAdminDepartmentFilters($request);
         }
 
         $employeesQuery = $this->visibleEmployeeQuery($user);
         $editableEmployeeIds = $this->editableEmployeeIds($user);
 
-        if ($canFilterByDepartment && $departmentId !== null) {
-            $employeesQuery->where('dept', $departmentId);
+        if ($canFilterByDepartment && $departmentIds !== null) {
+            $employeesQuery->whereIn('dept', $departmentIds);
         }
 
         $employees = $employeesQuery->get(['id', 'empID', 'firstName', 'lastName', 'dept']);
@@ -558,8 +613,8 @@ class SihtericaController extends Controller
         $osmiceDepartmentIds = $employees->pluck('dept')
             ->filter(fn ($id) => $id !== null && $id !== '')
             ->map(fn ($id) => (int) $id);
-        if ($departmentId !== null) {
-            $osmiceDepartmentIds->push($departmentId);
+        if ($departmentIds !== null) {
+            $osmiceDepartmentIds = $osmiceDepartmentIds->merge($departmentIds);
         }
         $osmiceDepartmentIds = $osmiceDepartmentIds->unique()->values();
 
@@ -568,9 +623,11 @@ class SihtericaController extends Controller
             ->whereIn('id', $osmiceDepartmentIds)
             ->orderBy('name')
             ->get(['id', 'name']);
+
+        // Admin vidi oznaku template-a za svaki odjel u filteru, i prije nego osvježi tabelu.
         $osmiceTemplates = [];
-        foreach ($osmiceDepartments as $osmiceDepartment) {
-            $osmiceTemplates[(string) $osmiceDepartment->id] = $osmiceExporter->hasTemplate((int) $osmiceDepartment->id);
+        foreach ($osmiceDepartments->pluck('id')->merge(array_column($departments, 'id'))->unique() as $templateDepartmentId) {
+            $osmiceTemplates[(string) $templateDepartmentId] = $osmiceExporter->hasTemplate((int) $templateDepartmentId);
         }
 
         return [
@@ -589,7 +646,7 @@ class SihtericaController extends Controller
             'canFilterByDepartment' => $canFilterByDepartment,
             'departments' => $departments,
             'filters' => [
-                'department_id' => $departmentId !== null ? (string) $departmentId : '',
+                'department_id' => $departmentIds !== null ? implode(',', $departmentIds) : '',
             ],
             'osmiceDepartments' => $osmiceDepartments->map(fn ($department) => [
                 'id' => (int) $department->id,

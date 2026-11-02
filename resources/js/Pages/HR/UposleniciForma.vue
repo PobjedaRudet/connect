@@ -11,6 +11,8 @@ const props = defineProps({
   supervisors: { type: Array, default: () => [] },
   radnaMjesta: { type: Array, default: () => [] },
   cancelUrl: { type: String, default: '/employees' },
+  lockedDepartmentId: { type: Number, default: null },
+  departmentLockMessage: { type: String, default: '' },
 })
 
 const isEdit = computed(() => Boolean(props.employee?.id))
@@ -59,7 +61,7 @@ const form = useForm({
   firstName: props.employee?.firstName ?? '',
   lastName: props.employee?.lastName ?? '',
   radno_mjesto: props.employee?.radno_mjesto ?? '',
-  department_id: props.employee?.department_id ?? '',
+  department_id: props.lockedDepartmentId ?? props.employee?.department_id ?? '',
   email: props.employee?.email ?? '',
   sex: props.employee?.sex ?? '',
   risk: props.employee?.risk ?? false,
@@ -210,13 +212,14 @@ const submit = () => {
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
               <div>
                 <label class="block text-sm font-medium text-gray-700">Odjel</label>
-                <select v-model="form.department_id" :class="selectClass('department_id')">
+                <select v-model="form.department_id" :class="selectClass('department_id')" :disabled="lockedDepartmentId != null">
                   <option value="">Odaberite odjel</option>
                   <option v-for="dept in departments" :key="dept.id" :value="dept.id">
                     {{ dept.name }}
                   </option>
                 </select>
-                <p class="text-xs text-gray-500 mt-1">Prikazuje se naziv odjela, a u pozadini se sprema ID iz tabele departments.</p>
+                <p v-if="departmentLockMessage" class="text-xs text-gray-500 mt-1">{{ departmentLockMessage }}</p>
+                <p v-else class="text-xs text-gray-500 mt-1">Prikazuje se naziv odjela, a u pozadini se sprema ID iz tabele departments.</p>
                 <p v-if="form.errors.department_id" class="text-sm text-red-600 mt-1">{{ form.errors.department_id }}</p>
               </div>
 

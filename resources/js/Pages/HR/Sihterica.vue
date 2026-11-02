@@ -2,6 +2,7 @@
 import AppLayout from '@/Layouts/AppLayout.vue'
 import HrNav from '@/Components/HrNav.vue'
 import DateInput from '@/Components/DateInput.vue'
+import DepartmentMultiSelect from '@/Components/DepartmentMultiSelect.vue'
 import { Head, router, useForm, usePage } from '@inertiajs/vue3'
 import { computed, ref, watch } from 'vue'
 
@@ -24,10 +25,13 @@ const props = defineProps({
 
 const page = usePage()
 const templateInput = ref(null)
-const selectedOsmiceDepartmentId = ref('')
+const selectedOsmiceDepartmentIds = ref([])
+
+// Admin filter odjela: "5,8" u URL-u; prazno = svi odjeli.
+const parseDepartmentIds = (value) => String(value || '').split(',').map((id) => id.trim()).filter(Boolean)
 
 const selectedMonth = ref(props.month)
-const selectedDepartmentId = ref(props.filters?.department_id || '')
+const selectedDepartmentIds = ref(parseDepartmentIds(props.filters?.department_id))
 const search = ref('')
 
 watch(
@@ -40,7 +44,7 @@ watch(
 watch(
   () => props.filters?.department_id,
   (val) => {
-    selectedDepartmentId.value = val || ''
+    selectedDepartmentIds.value = parseDepartmentIds(val)
   }
 )
 
@@ -53,8 +57,8 @@ const filteredEmployees = computed(() => {
 const sihtericaQuery = () => {
   const params = { month: selectedMonth.value }
   if (props.canFilterByDepartment) {
-    // "all" = svi odjeli; inače čuvamo odabrani odjel (default: Služba informatike)
-    params.department_id = selectedDepartmentId.value || 'all'
+    // "all" = svi odjeli; inače čuvamo odabrane odjele (default: Služba informatike)
+    params.department_id = selectedDepartmentIds.value.join(',') || 'all'
   }
   return params
 }
@@ -63,32 +67,36 @@ const onMonthChange = () => {
   router.get(route('hr.sihterica'), sihtericaQuery(), { preserveScroll: true, preserveState: true })
 }
 
-const onDepartmentChange = () => {
+// Tabela se osvježava tek kad se lista zatvori, ne na svaki klik.
+const onDepartmentPickerClose = () => {
+  if (selectedDepartmentIds.value.join(',') === (props.filters?.department_id || '')) return
   router.get(route('hr.sihterica'), sihtericaQuery(), { preserveScroll: true, preserveState: true })
 }
 
-const osmiceDepartmentId = computed(() => {
-  if (props.canFilterByDepartment) return selectedDepartmentId.value || ''
-  if (props.osmiceDepartments.length === 1) return String(props.osmiceDepartments[0].id)
-  return selectedOsmiceDepartmentId.value || ''
+// Redoslijed prati listu odjela, pa je i redoslijed radnika u izvozu predvidiv.
+const osmiceDepartmentIds = computed(() => {
+  if (props.canFilterByDepartment) return selectedDepartmentIds.value
+  if (props.osmiceDepartments.length === 1) return [String(props.osmiceDepartments[0].id)]
+  return selectedOsmiceDepartmentIds.value
 })
 
-const osmiceDepartmentName = computed(() => {
-  const id = osmiceDepartmentId.value
+const departmentName = (id) => {
   const fromFilter = (props.departments || []).find((department) => String(department.id) === String(id))
   if (fromFilter) return fromFilter.name
   const fromOsmice = (props.osmiceDepartments || []).find((department) => String(department.id) === String(id))
   return fromOsmice?.name || ''
-})
+}
 
-const hasOsmiceTemplate = computed(() => {
-  const id = osmiceDepartmentId.value
-  if (!id) return false
-  return Boolean(props.osmiceTemplates?.[id] || props.osmiceTemplates?.[String(id)])
-})
+const osmiceDepartmentName = computed(() => osmiceDepartmentIds.value.map(departmentName).join(' / '))
+
+const hasTemplateFor = (id) => Boolean(props.osmiceTemplates?.[String(id)])
+
+const osmiceTemplateDepartmentId = computed(() => osmiceDepartmentIds.value.find(hasTemplateFor) || '')
+
+const hasOsmiceTemplate = computed(() => osmiceTemplateDepartmentId.value !== '')
 
 const exportOsmice = () => {
-  if (!osmiceDepartmentId.value) {
+  if (!osmiceDepartmentIds.value.length) {
     window.alert('Odaberite odjel. Svaki odjel ima svoj template.')
     return
   }
@@ -102,7 +110,7 @@ const exportOsmice = () => {
       params.set(key, String(value))
     }
   })
-  params.set('department_id', osmiceDepartmentId.value)
+  params.set('department_ids', osmiceDepartmentIds.value.join(','))
   const term = search.value.trim()
   if (term) params.set('search', term)
   window.location.href = `${route('hr.sihterica.export')}?${params.toString()}`
@@ -112,12 +120,18 @@ const uploadOsmiceTemplate = (event) => {
   const file = event.target.files?.[0]
   event.target.value = ''
   if (!file) return
-  if (!osmiceDepartmentId.value) {
+  if (!osmiceDepartmentIds.value.length) {
     window.alert('Odaberite odjel prije uploada template-a.')
     return
   }
+  if (
+    osmiceDepartmentIds.value.length > 1
+    && !window.confirm(`Template će se sačuvati za sve odabrane odjele: ${osmiceDepartmentName.value}. Nastaviti?`)
+  ) {
+    return
+  }
   const form = new FormData()
-  form.append('department_id', osmiceDepartmentId.value)
+  osmiceDepartmentIds.value.forEach((id) => form.append('department_ids[]', id))
   form.append('template', file)
   router.post(route('hr.sihterica.template'), form, {
     forceFormData: true,
@@ -541,13 +555,11 @@ const visibleLeaveOverlaps = computed(() => {
           <div class="flex flex-col sm:flex-row gap-3 sm:items-end">
             <div v-if="!canFilterByDepartment && osmiceDepartments.length > 1">
               <label class="block text-xs font-medium text-gray-600 mb-1">Odjel za Osmice</label>
-              <select
-                v-model="selectedOsmiceDepartmentId"
-                class="border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 min-w-[12rem]"
-              >
-                <option value="">Odaberite odjel</option>
-                <option v-for="d in osmiceDepartments" :key="d.id" :value="String(d.id)">{{ d.name }}</option>
-              </select>
+              <DepartmentMultiSelect v-model="selectedOsmiceDepartmentIds" :options="osmiceDepartments">
+                <template #badge="{ option }">
+                  <span v-if="hasTemplateFor(option.id)" class="text-[10px] font-medium text-green-700">template</span>
+                </template>
+              </DepartmentMultiSelect>
             </div>
             <button
               v-if="editableEmployees.length"
@@ -569,14 +581,16 @@ const visibleLeaveOverlaps = computed(() => {
 
             <div v-if="canFilterByDepartment">
               <label class="block text-xs font-medium text-gray-600 mb-1">Odjel</label>
-              <select
-                v-model="selectedDepartmentId"
-                class="border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 min-w-[12rem]"
-                @change="onDepartmentChange"
+              <DepartmentMultiSelect
+                v-model="selectedDepartmentIds"
+                :options="departments"
+                empty-label="Svi odjeli"
+                @close="onDepartmentPickerClose"
               >
-                <option value="">Svi odjeli</option>
-                <option v-for="d in departments" :key="d.id" :value="String(d.id)">{{ d.name }}</option>
-              </select>
+                <template #badge="{ option }">
+                  <span v-if="hasTemplateFor(option.id)" class="text-[10px] font-medium text-green-700">template</span>
+                </template>
+              </DepartmentMultiSelect>
             </div>
 
             <div>
@@ -613,9 +627,10 @@ const visibleLeaveOverlaps = computed(() => {
             />
           </div>
           <p class="text-xs text-gray-500 sm:text-right">
-            <template v-if="!osmiceDepartmentId">Odaberite odjel. Svaki odjel ima svoj template.</template>
-            <template v-else-if="hasOsmiceTemplate">Template za {{ osmiceDepartmentName }} je uploadovan.</template>
-            <template v-else>Nema template-a za {{ osmiceDepartmentName || 'odabrani odjel' }}.</template>
+            <template v-if="!osmiceDepartmentIds.length">Odaberite odjel. Svaki odjel ima svoj template.</template>
+            <template v-else-if="!hasOsmiceTemplate">Nema template-a za {{ osmiceDepartmentName || 'odabrani odjel' }}.</template>
+            <template v-else-if="osmiceDepartmentIds.length === 1">Template za {{ osmiceDepartmentName }} je uploadovan.</template>
+            <template v-else>Svi odabrani odjeli idu u jedan fajl, po template-u odjela {{ departmentName(osmiceTemplateDepartmentId) }}.</template>
           </p>
           <p v-if="page.props.errors?.template" class="text-xs text-red-600 sm:text-right">{{ page.props.errors.template }}</p>
       </div>

@@ -40,7 +40,12 @@ class OsmiceExportService
         return is_file($this->templatePath($departmentId));
     }
 
-    public function storeTemplate(int $departmentId, UploadedFile $file): void
+    /**
+     * Isti fajl se sprema za svaki odabrani odjel.
+     *
+     * @param  list<int>  $departmentIds
+     */
+    public function storeTemplate(array $departmentIds, UploadedFile $file): void
     {
         try {
             $spreadsheet = IOFactory::load($file->getRealPath());
@@ -59,19 +64,35 @@ class OsmiceExportService
         if ($contents === false || $contents === '') {
             throw new \RuntimeException('Fajl se ne može sačuvati.');
         }
-        Storage::disk('local')->put($this->relativePath($departmentId), $contents);
+        foreach ($departmentIds as $departmentId) {
+            Storage::disk('local')->put($this->relativePath($departmentId), $contents);
+        }
     }
 
-    public function download(array $data, int $departmentId, string $orgUnit, string $search = ''): StreamedResponse
-    {
+    /**
+     * Radnici idu grupisano po odjelima, redom kojim su odjeli odabrani.
+     *
+     * @param  list<int>  $departmentIds
+     * @param  list<string>  $departmentNames
+     */
+    public function download(
+        array $data,
+        array $departmentIds,
+        array $departmentNames,
+        int $templateDepartmentId,
+        string $search = ''
+    ): StreamedResponse {
         $month = Carbon::createFromFormat('Y-m', (string) $data['month'])->startOfMonth();
+        $order = array_flip($departmentIds);
         $employees = $this->filterEmployees($data['employees'] ?? [], $search);
         $employees = array_values(array_filter(
             $employees,
-            fn (array $employee): bool => (int) ($employee['department_id'] ?? 0) === $departmentId
+            fn (array $employee): bool => isset($order[(int) ($employee['department_id'] ?? 0)])
         ));
-        $spreadsheet = $this->fill($data, $employees, $month, $orgUnit, $departmentId);
-        $filename = $this->filename($month, $orgUnit);
+        usort($employees, fn (array $a, array $b): int => $order[(int) $a['department_id']] <=> $order[(int) $b['department_id']]);
+
+        $spreadsheet = $this->fill($data, $employees, $month, implode(' / ', $departmentNames), $templateDepartmentId);
+        $filename = $this->filename($month, implode(' + ', $departmentNames));
 
         return response()->streamDownload(function () use ($spreadsheet) {
             $writer = IOFactory::createWriter($spreadsheet, 'Xlsx');
@@ -506,6 +527,7 @@ class OsmiceExportService
         $label = preg_replace('/[\\\\\\/:*?"<>|]+/u', ' ', $label) ?? $label;
         $label = preg_replace('/\s+/u', ' ', $label) ?? $label;
 
-        return trim($label);
+        // Više odjela zna dati predugo ime fajla za Windows.
+        return trim(mb_substr($label, 0, 120));
     }
 }
