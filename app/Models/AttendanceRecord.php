@@ -117,14 +117,45 @@ class AttendanceRecord extends Model
         $overtimeMinutes = max($shiftEnd->diffInMinutes($exit, false), 0);
         $workDate = Carbon::parse($start)->timezone($tz)->toDateString();
 
-        AttendanceOvertime::updateOrCreate(
-            ['attendance_record_id' => $record->id],
-            [
-                'employee_id' => $record->employee_id,
-                'work_date' => $workDate,
-                'overtime_minutes' => $overtimeMinutes,
-            ]
-        );
+        $existing = AttendanceOvertime::query()
+            ->where('attendance_record_id', $record->id)
+            ->first();
+
+        $attributes = [
+            'employee_id' => $record->employee_id,
+            'work_date' => $workDate,
+            'overtime_minutes' => $overtimeMinutes,
+        ];
+
+        if (!$existing) {
+            // New overtime waits for pass-approver decision before entering balances.
+            $attributes['status'] = AttendanceOvertime::STATUS_PENDING;
+            AttendanceOvertime::create(array_merge(
+                ['attendance_record_id' => $record->id],
+                $attributes
+            ));
+
+            return;
+        }
+
+        $minutesChanged = (int) $existing->overtime_minutes !== (int) $overtimeMinutes
+            || (string) ($existing->work_date?->toDateString() ?? $existing->work_date) !== $workDate;
+
+        // If already decided and minutes/date change, require a fresh approval.
+        if ($minutesChanged && in_array($existing->status, [
+            AttendanceOvertime::STATUS_APPROVED,
+            AttendanceOvertime::STATUS_REJECTED,
+        ], true)) {
+            $attributes['status'] = AttendanceOvertime::STATUS_PENDING;
+            $attributes['approved_by_user_id'] = null;
+            $attributes['approved_at'] = null;
+            $attributes['rejected_by_user_id'] = null;
+            $attributes['rejected_at'] = null;
+            $attributes['decision_note'] = null;
+        }
+
+        $existing->fill($attributes);
+        $existing->save();
     }
 
     private static function resolveShiftEndMoment(self $record, Carbon $workStart): ?Carbon

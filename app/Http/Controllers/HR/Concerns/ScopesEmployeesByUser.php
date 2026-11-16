@@ -100,6 +100,41 @@ trait ScopesEmployeesByUser
     }
 
     /**
+     * Limit an Employee query to those supervised by the user (nadlezne_osobe).
+     * Does not filter by Active.
+     */
+    protected function scopeEmployeesSupervisedBy(Builder $query, User $user): Builder
+    {
+        $uid = $user->id;
+
+        return $query->where(function (Builder $q) use ($uid) {
+            $q->whereJsonContains('nadlezne_osobe', (int) $uid)
+              ->orWhereJsonContains('nadlezne_osobe', (string) $uid);
+        });
+    }
+
+    /**
+     * Constrain a related query (with employee_id / employee relation) to employees
+     * the user may access. Global access is unrestricted. Does not filter by Active.
+     */
+    protected function constrainToAccessibleEmployees(Builder $relatedQuery, ?User $user): void
+    {
+        if ($this->hasGlobalEmployeeAccess($user)) {
+            return;
+        }
+
+        if (!$user) {
+            $relatedQuery->whereRaw('0 = 1');
+
+            return;
+        }
+
+        $relatedQuery->whereHas('employee', function (Builder $q) use ($user) {
+            $this->scopeEmployeesSupervisedBy($q, $user);
+        });
+    }
+
+    /**
      * Return an Employee query scoped to the given user.
      * - Admins / Šef HR: all active employees
      * - Others (incl. HR): only employees whose nadlezne_osobe contains the user's ID
@@ -118,11 +153,7 @@ trait ScopesEmployeesByUser
         }
 
         if ($user) {
-            $uid = $user->id;
-            $query->where(function ($q) use ($uid) {
-                $q->whereJsonContains('nadlezne_osobe', (int) $uid)
-                  ->orWhereJsonContains('nadlezne_osobe', (string) $uid);
-            });
+            $this->scopeEmployeesSupervisedBy($query, $user);
         }
 
         return $query;
@@ -141,11 +172,9 @@ trait ScopesEmployeesByUser
             return true;
         }
 
-        return Employee::where('id', $employeeId)
-            ->where(function ($q) use ($user) {
-                $q->whereJsonContains('nadlezne_osobe', (int) $user->id)
-                  ->orWhereJsonContains('nadlezne_osobe', (string) $user->id);
-            })
-            ->exists();
+        return $this->scopeEmployeesSupervisedBy(
+            Employee::where('id', $employeeId),
+            $user
+        )->exists();
     }
 }

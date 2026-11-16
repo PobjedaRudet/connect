@@ -47,21 +47,13 @@ class AnnualLeaveDecisionPagesController extends Controller
             ])
             ->values();
 
-        $accessibleEmployeeIds = $employees->pluck('id')->map(fn ($id) => (int) $id)->all();
-
         $rowsQuery = AnnualLeaveDecision::query()
             ->with(['employee:id,firstName,lastName'])
             ->withSum('usages as used_days_sum', 'days')
             ->orderByDesc('year')
             ->orderByDesc('id');
 
-        if (!$this->hasGlobalEmployeeAccess($user)) {
-            if (empty($accessibleEmployeeIds)) {
-                $rowsQuery->whereRaw('1 = 0');
-            } else {
-                $rowsQuery->whereIn('employee_id', $accessibleEmployeeIds);
-            }
-        }
+        $this->constrainToAccessibleEmployees($rowsQuery, $user);
 
         $decisions = $rowsQuery
             ->paginate(self::LIST_PER_PAGE)

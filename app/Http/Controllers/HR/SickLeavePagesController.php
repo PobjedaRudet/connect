@@ -27,9 +27,7 @@ class SickLeavePagesController extends Controller
         $rowsQuery = SickLeave::query()
             ->with(['employee:id,firstName,lastName']);
 
-        if (! $this->hasGlobalEmployeeAccess($request->user())) {
-            $rowsQuery->whereIn('employee_id', $employees->pluck('id'));
-        }
+        $this->constrainToAccessibleEmployees($rowsQuery, $request->user());
 
         $rows = $rowsQuery
             ->orderByDesc('from')
