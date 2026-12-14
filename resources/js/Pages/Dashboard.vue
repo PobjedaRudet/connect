@@ -51,6 +51,13 @@ const baseSectors = [
         link: '/ppz/dashboard'
     },
     {
+        name: 'Procjena rizika',
+        description: 'Godišnja procjena rizika po odjelima.',
+        icon: `<svg xmlns="http://www.w3.org/2000/svg" class="h-10 w-10 text-rose-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v3.75m0 3.75h.008v.008H12v-.008zM10.34 3.94l-7.2 12.6A1.5 1.5 0 004.44 19.5h15.12a1.5 1.5 0 001.3-2.96l-7.2-12.6a1.5 1.5 0 00-2.32 0z" /></svg>`,
+        link: '/rizici',
+        rizici: true,
+    },
+    {
         name: 'Prodaja',
         description: 'Prodaja pokreće prihode kompanije i odnose s klijentima.',
         icon: `<svg xmlns="http://www.w3.org/2000/svg" class="h-10 w-10 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 17v-2a4 4 0 014-4h10a4 4 0 014 4v2M16 7a4 4 0 11-8 0 4 4 0 018 0z" /></svg>`,
@@ -79,7 +86,14 @@ const adminSector = {
     link: '/admin'
 };
 
-const sectors = computed(() => [...baseSectors, kapijaSector, adminSector]);
+// Kartica "Procjena rizika": prava računa server (page.props.rizici), ne auth.user.isadmin.
+const riziciFlags = computed(() => page.props?.rizici ?? {});
+
+const sectors = computed(() => [...baseSectors, kapijaSector, adminSector]
+    .filter((sector) => !sector.rizici || riziciFlags.value.can_manage || riziciFlags.value.has_department_access)
+    .map((sector) => (sector.rizici && !riziciFlags.value.can_manage
+        ? { ...sector, description: 'Unos i pregled rizika za Vaš odjel.', link: '/rizici/odjel-unos' }
+        : sector)));
 </script>
 
 <template>

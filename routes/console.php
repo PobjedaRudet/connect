@@ -19,6 +19,11 @@ Schedule::command('app:send-upcoming-exams-mail')
     ->monthlyOn(3, '07:54') // 1st day of the month at midnight
     ->description('Mjesečni izvještaj o nadolazećim i isteklih ljekarskim pregledima');
 
+// Treća lica: obuke i najave koje ističu u narednih 30 dana (Šef PPZ / PPZ).
+Schedule::command('app:send-third-party-expiry-mail')
+    ->monthlyOn(3, '08:00')
+    ->description('Mjesečni podsjetnik o obukama i najavama trećih lica koje ističu');
+
 Schedule::command('app:send-exams-next-month-mail')
         ->monthlyOn(30, '12:57')
         ->description('Komanda za slanje maila za idući mjesec je pokrenuta.');

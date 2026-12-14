@@ -24,4 +24,9 @@ class Department extends Model
     {
         return $this->hasMany(Employee::class, 'dept', 'id');
     }
+
+    public function riskItems(): HasMany
+    {
+        return $this->hasMany(RiskItem::class);
+    }
 }

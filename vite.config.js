@@ -7,13 +7,16 @@ export default defineConfig(({ mode }) => {
 
     const devServerUrl = env.VITE_DEV_SERVER_URL || undefined; // e.g. http://192.168.1.10:5173
     const hmrHost = env.VITE_HMR_HOST || undefined; // e.g. 192.168.1.10
+    const devServerPort = devServerUrl ? Number(new URL(devServerUrl).port) || undefined : undefined;
 
     return {
         server: {
             host: true,
             cors: true,
+            port: devServerPort,
+            strictPort: Boolean(devServerPort),
             origin: devServerUrl,
-            hmr: hmrHost ? { host: hmrHost } : undefined,
+            hmr: hmrHost ? { host: hmrHost, clientPort: devServerPort } : undefined,
         },
         plugins: [
             laravel({

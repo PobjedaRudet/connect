@@ -18,7 +18,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // Prava u modulu Rizici se računaju jednom po requestu.
+        $this->app->scoped(\App\Services\RiskAccess::class);
     }
 
     /**

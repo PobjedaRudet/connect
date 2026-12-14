@@ -29,6 +29,19 @@ use App\Http\Controllers\ProductionPlanningController;
 use App\Http\Controllers\ProductsController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ReportsController;
+use App\Http\Controllers\Rizici\RiskAccessSettingsController;
+use App\Http\Controllers\Rizici\RiskAssessmentPagesController;
+use App\Http\Controllers\Rizici\RiskDepartmentEntryController;
+use App\Http\Controllers\Rizici\RiskItemPagesController;
+use App\Http\Controllers\Rizici\RiskReportPagesController;
+use App\Http\Controllers\Rizici\RiskSettingsPagesController;
+use App\Http\Controllers\TrecaLica\AnnouncementController;
+use App\Http\Controllers\TrecaLica\EmergencyRequestController;
+use App\Http\Controllers\TrecaLica\ExternalCompanyController;
+use App\Http\Controllers\TrecaLica\GateController;
+use App\Http\Controllers\TrecaLica\SettingsController as TrecaLicaSettingsController;
+use App\Http\Controllers\TrecaLica\ThirdPartyController;
+use App\Http\Controllers\TrecaLica\VisitLogController;
 use App\Http\Controllers\UpcomingExamsController;
 use App\Services\OvertimeService;
 use Illuminate\Http\Request;
@@ -43,7 +56,7 @@ use Inertia\Inertia;
 | Sekcije:
 |   1. Općenito (dashboard, profil, privatnost)
 |   2. Admin
-|   3. PPZ / ZNR
+|   3. PPZ / ZNR (+ procjena rizika, treća lica)
 |   4. Proizvodnja (planiranje)
 |   5. Prodaja (dashboard, izvještaji, proizvodi, kupci, nalozi, odobrenja)
 |   6. Resursi, izlaznice, HR
@@ -116,6 +129,123 @@ Route::middleware(['auth', 'adminOrFunkcije:Šef PPZ,PPZ'])->group(function () {
 });
 
 // ╔═══════════════════════════════════════════════════════════════════════╗
+// ║  PROCJENA RIZIKA                                                   ║
+// ╚═══════════════════════════════════════════════════════════════════════╝
+
+// Postavke (šifarnik procesa) — registrovano prije /rizici/{riskAssessment}.
+Route::middleware(['auth', 'adminOrFunkcije:Šef službe za SZOI'])->prefix('rizici/postavke')->name('rizici.postavke.')->group(function () {
+    Route::get('/', [RiskSettingsPagesController::class, 'index'])->name('index');
+    Route::post('/procesi', [RiskSettingsPagesController::class, 'storeProcess'])->name('procesi.store');
+    Route::put('/procesi/{riskProcess}', [RiskSettingsPagesController::class, 'updateProcess'])->name('procesi.update');
+    Route::delete('/procesi/{riskProcess}', [RiskSettingsPagesController::class, 'destroyProcess'])->name('procesi.destroy');
+
+    Route::post('/pristup', [RiskAccessSettingsController::class, 'store'])->name('pristup.store');
+    Route::put('/pristup/{access}', [RiskAccessSettingsController::class, 'update'])->name('pristup.update');
+    Route::delete('/pristup/{access}', [RiskAccessSettingsController::class, 'destroy'])->name('pristup.destroy');
+});
+
+// Unos za odjel: korisnik s pravom iz Postavke → Prava pristupa (registrovano prije /rizici/{riskAssessment}).
+Route::middleware(['auth'])->prefix('rizici/odjel-unos')->name('rizici.unos.')->group(function () {
+    Route::get('/', [RiskDepartmentEntryController::class, 'index'])->name('index');
+    Route::get('/{riskAssessment}/{department}', [RiskDepartmentEntryController::class, 'odjel'])->middleware('riskDepartment:read')->name('odjel');
+    Route::get('/{riskAssessment}/{department}/create', [RiskDepartmentEntryController::class, 'create'])->middleware('riskDepartment:write')->name('create');
+    Route::post('/{riskAssessment}/{department}', [RiskDepartmentEntryController::class, 'store'])->middleware('riskDepartment:write')->name('store');
+    Route::get('/{riskAssessment}/{department}/{riskItem}/edit', [RiskDepartmentEntryController::class, 'edit'])->middleware('riskDepartment:write')->name('edit');
+    Route::put('/{riskAssessment}/{department}/{riskItem}', [RiskDepartmentEntryController::class, 'update'])->middleware('riskDepartment:write')->name('update');
+    Route::delete('/{riskAssessment}/{department}/{riskItem}', [RiskDepartmentEntryController::class, 'destroy'])->middleware('riskDepartment:write')->name('destroy');
+});
+
+// Procjena rizika: samo admin i Šef službe za SZOI (unos za odjel ide kroz posebnu karticu).
+Route::middleware(['auth', 'adminOrFunkcije:Šef službe za SZOI'])->prefix('rizici')->name('rizici.')->group(function () {
+    Route::get('/', [RiskAssessmentPagesController::class, 'index'])->name('index');
+    Route::post('/', [RiskAssessmentPagesController::class, 'store'])->name('store');
+    Route::get('/{riskAssessment}', [RiskAssessmentPagesController::class, 'show'])->name('show');
+    Route::get('/{riskAssessment}/obrazac', [RiskReportPagesController::class, 'show'])->name('obrazac');
+    Route::get('/{riskAssessment}/obrazac.docx', [RiskReportPagesController::class, 'docx'])->name('obrazac.docx');
+    Route::post('/{riskAssessment}/odobri', [RiskReportPagesController::class, 'approve'])->name('odobri');
+    Route::post('/{riskAssessment}/vrati', [RiskReportPagesController::class, 'revert'])->name('vrati');
+
+    Route::get('/{riskAssessment}/odjel/{department}', [RiskItemPagesController::class, 'index'])->name('odjel');
+    Route::get('/{riskAssessment}/odjel/{department}/create', [RiskItemPagesController::class, 'create'])->name('items.create');
+    Route::post('/{riskAssessment}/odjel/{department}', [RiskItemPagesController::class, 'store'])->name('items.store');
+    Route::get('/{riskAssessment}/odjel/{department}/{riskItem}/edit', [RiskItemPagesController::class, 'edit'])->name('items.edit');
+    Route::put('/{riskAssessment}/odjel/{department}/{riskItem}', [RiskItemPagesController::class, 'update'])->name('items.update');
+    Route::delete('/{riskAssessment}/odjel/{department}/{riskItem}', [RiskItemPagesController::class, 'destroy'])->name('items.destroy');
+});
+
+// ╔═══════════════════════════════════════════════════════════════════════╗
+// ║  TREĆA LICA — eksterne firme, najave (Obrazac 8.4.01.5), lica      ║
+// ╚═══════════════════════════════════════════════════════════════════════╝
+// Faza 1: registar. Najave unosi samo ZNR/PPZ.
+
+Route::middleware(['auth', 'adminOrFunkcije:Šef PPZ,PPZ'])->prefix('treca-lica')->name('treca-lica.')->group(function () {
+    Route::get('/', fn () => redirect()->route('treca-lica.najave.index'))->name('index');
+
+    // Firme
+    Route::get('/firme', [ExternalCompanyController::class, 'index'])->name('firme.index');
+    Route::post('/firme', [ExternalCompanyController::class, 'store'])->name('firme.store');
+    Route::put('/firme/{externalCompany}', [ExternalCompanyController::class, 'update'])->name('firme.update');
+
+    // Najave (Obrazac 8.4.01.5)
+    Route::get('/najave', [AnnouncementController::class, 'index'])->name('najave.index');
+    Route::get('/najave/create', [AnnouncementController::class, 'create'])->name('najave.create');
+    Route::post('/najave', [AnnouncementController::class, 'store'])->name('najave.store');
+    Route::get('/najave/{announcement}/edit', [AnnouncementController::class, 'edit'])->name('najave.edit');
+    Route::put('/najave/{announcement}', [AnnouncementController::class, 'update'])->name('najave.update');
+    Route::delete('/najave/{announcement}', [AnnouncementController::class, 'destroy'])->name('najave.destroy');
+    Route::get('/najave/{announcement}/sken', [AnnouncementController::class, 'scan'])->name('najave.sken');
+
+    // Lica
+    Route::get('/lica', [ThirdPartyController::class, 'index'])->name('lica.index');
+    Route::get('/lica/{thirdParty}', [ThirdPartyController::class, 'show'])->name('lica.show');
+
+    // Provjera postojećeg lica / vozila pri unosu najave (JSON)
+    Route::get('/provjera/lice', [ThirdPartyController::class, 'lookupPerson'])->name('provjera.lice');
+    Route::get('/provjera/vozilo', [ThirdPartyController::class, 'lookupVehicle'])->name('provjera.vozilo');
+
+    // Faza 3: hitni ulaz — odluka službe ZNR i PPZ (ekran i link iz maila).
+    // Link iz maila je signed (12 h); potpis se provjerava u kontroleru, a ova grupa
+    // traži prijavu i funkciju Šef PPZ / PPZ (kao kod naloga iz maila).
+    Route::get('/hitni', [EmergencyRequestController::class, 'index'])->name('hitni.index');
+    Route::post('/hitni/{emergencyRequest}/odluka', [EmergencyRequestController::class, 'decide'])->name('hitni.odluka');
+    Route::get('/hitni/{emergencyRequest}/email/{decision}', [EmergencyRequestController::class, 'emailDecision'])->name('hitni.email');
+});
+
+// Faza 2: kapija. Provjeru, edukaciju i upis ulaza/izlaza radi Kapija (i ZNR/PPZ).
+Route::middleware(['auth', 'adminOrFunkcije:Kapija,Šef PPZ,PPZ'])->prefix('treca-lica')->name('treca-lica.')->group(function () {
+    Route::get('/kapija', [GateController::class, 'index'])->name('kapija');
+
+    Route::post('/edukacije', [GateController::class, 'storeTraining'])->name('edukacije.store');
+    Route::get('/edukacije/{training}/spisak', [GateController::class, 'printTraining'])->name('edukacije.spisak');
+    Route::post('/edukacije/{training}/zakljuci', [GateController::class, 'closeTraining'])->name('edukacije.zakljuci');
+    Route::get('/edukacije/{training}/sken', [GateController::class, 'trainingScan'])->name('edukacije.sken');
+
+    Route::post('/lica/{thirdParty}/ulaz', [GateController::class, 'storeEntry'])->name('posjete.ulaz');
+    Route::post('/posjete/{visit}/izlaz', [GateController::class, 'storeExit'])->name('posjete.izlaz');
+
+    // Faza 3: zahtjev za hitni ulaz i upis ulaza po odobrenju.
+    Route::post('/hitni', [EmergencyRequestController::class, 'store'])->name('hitni.store');
+    Route::post('/hitni/{emergencyRequest}/ulaz', [EmergencyRequestController::class, 'enter'])->name('hitni.ulaz');
+});
+
+// Trenutno u krugu: HR i Šef HR samo čitaju (izlaz upisuje samo Kapija/PPZ).
+Route::middleware(['auth', 'adminOrFunkcije:Kapija,Šef PPZ,PPZ,HR,Šef HR'])->prefix('treca-lica')->name('treca-lica.')->group(function () {
+    Route::get('/u-krugu', [GateController::class, 'present'])->name('u-krugu');
+});
+
+// Faza 4: evidencija posjeta i export u Excel. HR i Šef HR samo čitaju.
+Route::middleware(['auth', 'adminOrFunkcije:Šef PPZ,PPZ,HR,Šef HR'])->prefix('treca-lica')->name('treca-lica.')->group(function () {
+    Route::get('/posjete', [VisitLogController::class, 'index'])->name('posjete.index');
+    Route::get('/posjete/export', [VisitLogController::class, 'export'])->name('posjete.export');
+});
+
+// Faza 4: postavke modula (važenje obuke). Samo Šef PPZ i admin.
+Route::middleware(['auth', 'adminOrFunkcije:Šef PPZ'])->prefix('treca-lica')->name('treca-lica.')->group(function () {
+    Route::get('/postavke', [TrecaLicaSettingsController::class, 'edit'])->name('postavke.edit');
+    Route::put('/postavke', [TrecaLicaSettingsController::class, 'update'])->name('postavke.update');
+});
+
+// ╔═══════════════════════════════════════════════════════════════════════╗
 // ║  4. PROIZVODNJA — planiranje                                       ║
 // ╚═══════════════════════════════════════════════════════════════════════╝
 
@@ -170,16 +300,16 @@ Route::middleware(['auth', 'adminOrFunkcije:Prodaja,Direktor Proizvodnje'])->gro
 
 // ── Nalozi — kreiranje (Radnik, Šef Komercijale) ──
 Route::get('/nalozi/nalozi-za-proizvodnju', [ProductionOrderController::class, 'showForm'])
-    ->middleware(['auth', 'adminOrFunkcije:Radnik,Šef Komercijale'])
+    ->middleware(['auth', 'adminOrFunkcije:Prodaja,Šef Komercijale'])
     ->name('nalozi.za-proizvodnju');
 
 Route::get('/nalozi/kreirani', function () {
     return Inertia::render('Nalozi/KreiraniNalozi');
-})->middleware(['auth', 'verified', 'adminOrFunkcije:Radnik,Šef Komercijale'])->name('nalozi.kreirani');
+})->middleware(['auth', 'verified', 'adminOrFunkcije:Prodaja,Šef Komercijale'])->name('nalozi.kreirani');
 
 Route::get('/nalozi/radnik/odobreni', function () {
     return Inertia::render('Nalozi/OdobreniNaloziRadnik');
-})->middleware(['auth', 'verified', 'adminOrFunkcije:Radnik'])->name('nalozi.radnik.odobreni');
+})->middleware(['auth', 'verified', 'adminOrFunkcije:Prodaja'])->name('nalozi.radnik.odobreni');
 
 // ── Nalozi — CRUD, pregled, export ──
 Route::middleware('auth')->group(function () {
@@ -260,7 +390,7 @@ Route::middleware('auth', 'adminOrFunkcije:HR,Šef HR,IT,Radnik, Šef PPZ,Šef f
     // ┌───────────────────────────────────────────────────────────────────┐
     // │  HR — samo HR korisnik ili admin                                │
     // └───────────────────────────────────────────────────────────────────┘
-    Route::middleware('adminOrFunkcije:HR, Šef HR, IT, Šef PPZ,Šef finansija,Šef službe za SZOI,Šef Komercijale, 
+    Route::middleware('adminOrFunkcije:HR, Šef HR, IT, Šef PPZ,Šef finansija,Šef službe za SZOI,Šef Komercijale,
     Direktor Komercijale')->group(function () {
 
         Route::get('/sector/hr', function () {

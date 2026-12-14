@@ -31,7 +31,14 @@ const page = usePage();
 const userFunkcija = computed(() => (page?.props?.auth?.user?.funkcija ?? null));
 const isAdmin = computed(() => !!(page?.props?.auth?.user?.isadmin || page?.props?.auth?.user?.is_admin));
 const isPpzFunkcija = computed(() => ((userFunkcija.value ?? '').toString().toUpperCase().includes('PPZ')));
-const isPpzArea = computed(() => ((page?.url ?? '').toString().startsWith('/ppz')));
+const isPpzArea = computed(() => {
+    const url = (page?.url ?? '').toString();
+    return url.startsWith('/ppz') || url.startsWith('/treca-lica');
+});
+const canSeeTrecaLica = computed(() => isAdmin.value || ['Šef PPZ', 'PPZ'].includes((userFunkcija.value ?? '').toString().trim()));
+// Kapija (bez PPZ prava) ide direktno na ekran Kapija; HR samo čita "Trenutno u krugu".
+const canSeeTrecaLicaKapija = computed(() => !canSeeTrecaLica.value && (userFunkcija.value ?? '').toString().trim() === 'Kapija');
+const canSeeTrecaLicaUKrugu = computed(() => !canSeeTrecaLica.value && ['HR', 'Šef HR'].includes((userFunkcija.value ?? '').toString().trim()));
 const isHrArea = computed(() => {
     const url = (page?.url ?? '').toString();
     return url.startsWith('/hr')
@@ -42,6 +49,10 @@ const isHrArea = computed(() => {
         || url.startsWith('/leaves');
 });
 const isAdminArea = computed(() => ((page?.url ?? '').toString().startsWith('/admin')));
+const isRiziciArea = computed(() => {
+    const path = (page?.url ?? '').toString().split('?')[0];
+    return path === '/rizici' || path.startsWith('/rizici/');
+});
 const showOrdersNav = computed(() =>
     !!userFunkcija.value
     && userFunkcija.value !== 'Radnik'
@@ -49,6 +60,7 @@ const showOrdersNav = computed(() =>
     && !isPpzArea.value
     && !isHrArea.value
     && !isAdminArea.value
+    && !isRiziciArea.value
 );
 </script>
 
@@ -59,7 +71,7 @@ const showOrdersNav = computed(() =>
         <Banner />
 
         <div class="min-h-screen bg-gray-100">
-            <nav class="bg-white border-b border-gray-100">
+            <nav class="bg-white border-b border-gray-100 print:hidden">
                 <!-- Primary Navigation Menu -->
                 <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
                     <div class="flex justify-between h-16">
@@ -73,6 +85,15 @@ const showOrdersNav = computed(() =>
                                 </NavLink>
                                 <NavLink v-if="isAdmin" :href="route('ppz.dashboard')" :active="route().current('ppz.*') || route().current('pregledi.*')">
                                     PPZ
+                                </NavLink>
+                                <NavLink v-if="canSeeTrecaLica" :href="route('treca-lica.najave.index')" :active="route().current('treca-lica.*')">
+                                    Treća lica
+                                </NavLink>
+                                <NavLink v-if="canSeeTrecaLicaKapija" :href="route('treca-lica.kapija')" :active="route().current('treca-lica.*')">
+                                    Treća lica
+                                </NavLink>
+                                <NavLink v-if="canSeeTrecaLicaUKrugu" :href="route('treca-lica.u-krugu')" :active="route().current('treca-lica.u-krugu') || route().current('treca-lica.posjete.*')">
+                                    Treća lica u krugu
                                 </NavLink>
                                 <!-- Approvals/Orders navigation for approvers (e.g., Šef Komercijale) -->
                                 <NavLink v-if="showOrdersNav" :href="route('approvals.mine')" :active="route().current('approvals.mine')">
@@ -238,6 +259,15 @@ const showOrdersNav = computed(() =>
                         </ResponsiveNavLink>
                         <ResponsiveNavLink v-if="isAdmin" :href="route('ppz.dashboard')" :active="route().current('ppz.*') || route().current('pregledi.*')">
                             PPZ
+                        </ResponsiveNavLink>
+                        <ResponsiveNavLink v-if="canSeeTrecaLica" :href="route('treca-lica.najave.index')" :active="route().current('treca-lica.*')">
+                            Treća lica
+                        </ResponsiveNavLink>
+                        <ResponsiveNavLink v-if="canSeeTrecaLicaKapija" :href="route('treca-lica.kapija')" :active="route().current('treca-lica.*')">
+                            Treća lica
+                        </ResponsiveNavLink>
+                        <ResponsiveNavLink v-if="canSeeTrecaLicaUKrugu" :href="route('treca-lica.u-krugu')" :active="route().current('treca-lica.u-krugu') || route().current('treca-lica.posjete.*')">
+                            Treća lica u krugu
                         </ResponsiveNavLink>
                         <ResponsiveNavLink v-if="showOrdersNav" :href="route('approvals.mine')" :active="route().current('approvals.mine')">
                             Odobrenja

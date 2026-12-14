@@ -304,7 +304,8 @@ class SihtericaController extends Controller
             (int) $e->id => trim((string) $e->lastName . ' ' . (string) $e->firstName),
         ]);
 
-        // Priority (high → low): manual > GO∩BO > iskorištenje(8/rad) > rješenje(GO) > attendance > BO
+        // Priority (high → low): manual (osim P) > BO iznad P > GO∩BO > iskorištenje(8/rad) > rješenje(GO) > attendance > BO
+        // Ručni praznik (P) ustupa dan bolovanju. Ako isti dan ima i GO, ostaje preklapanje GO/BO.
         // Iskorištenje je iznad rješenja da bi uneseni dani GO bili prikazani kao rad (8),
         // dok rješenje i dalje ima prioritet nad stvarnom prijavom/odjavom.
         $locked = [];
@@ -333,6 +334,23 @@ class SihtericaController extends Controller
 
         foreach ($manualDays as $employeeId => $dates) {
             foreach ($dates as $dateKey => $manual) {
+                if ($manual['code'] === 'P' && isset($boDays[$employeeId][$dateKey])) {
+                    if (isset($goDays[$employeeId][$dateKey])) {
+                        continue;
+                    }
+
+                    $attendance[$employeeId][$dateKey] = $this->buildDayCell(
+                        $existingRecords((int) $employeeId, $dateKey),
+                        true,
+                        'BO',
+                        $boDays[$employeeId][$dateKey],
+                        false,
+                        true
+                    );
+                    $locked[$employeeId][$dateKey] = true;
+                    continue;
+                }
+
                 $attendance[$employeeId][$dateKey] = $this->buildDayCell(
                     $existingRecords((int) $employeeId, $dateKey),
                     true,
