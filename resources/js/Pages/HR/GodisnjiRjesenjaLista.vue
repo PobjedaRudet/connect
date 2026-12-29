@@ -21,9 +21,17 @@ const editingId = ref(null)
 const formCard = ref(null)
 const pinInput = ref(null)
 
+const formatDisplayDate = (value) => {
+  if (!value) return ''
+  const match = String(value).trim().match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/)
+  if (!match) return value
+  const date = `${match[3]}-${match[2]}-${match[1]}`
+  return match[4] ? `${date} ${match[4]}:${match[5]}` : date
+}
+
 const partLabels = {
-  ljetni: 'Ljetni',
-  zimski: 'Zimski',
+  ljetni: 'I dio',
+  zimski: 'II dio',
   jednodnevni: 'Jednodnevni',
   ostalo: 'Ostalo',
 }
@@ -247,8 +255,8 @@ const linkLabel = (label) => String(label ?? '')
                 class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
                 required
               >
-                <option value="ljetni">Ljetni</option>
-                <option value="zimski">Zimski</option>
+                <option value="ljetni">I dio</option>
+                <option value="zimski">II dio</option>
                 <option value="jednodnevni">Jednodnevni</option>
                 <option value="ostalo">Ostalo</option>
               </select>
@@ -349,27 +357,29 @@ const linkLabel = (label) => String(label ?? '')
                 <td class="py-2 px-4 text-gray-800">{{ row.decision_number || '—' }}</td>
                 <td class="py-2 px-4 text-gray-800 whitespace-nowrap">
                   <template v-if="row.valid_from || row.valid_to">
-                    {{ row.valid_from || '?' }} – {{ row.valid_to || '?' }}
+                    {{ formatDisplayDate(row.valid_from) || '?' }} – {{ formatDisplayDate(row.valid_to) || '?' }}
                   </template>
                   <template v-else>—</template>
                 </td>
                 <td class="py-2 px-4 text-gray-800">{{ row.granted_days }}</td>
                 <td class="py-2 px-4 text-gray-800">{{ row.used_days }}</td>
                 <td class="py-2 px-4 text-right whitespace-nowrap">
-                  <button
-                    type="button"
-                    class="text-sm font-medium text-indigo-600 hover:text-indigo-800"
-                    @click="startEdit(row)"
-                  >
-                    Uredi
-                  </button>
-                  <button
-                    type="button"
-                    class="ml-3 text-sm font-medium text-red-600 hover:text-red-800"
-                    @click="openDeleteModal(row)"
-                  >
-                    Obriši
-                  </button>
+                  <template v-if="row.can_edit">
+                    <button
+                      type="button"
+                      class="text-sm font-medium text-indigo-600 hover:text-indigo-800"
+                      @click="startEdit(row)"
+                    >
+                      Uredi
+                    </button>
+                    <button
+                      type="button"
+                      class="ml-3 text-sm font-medium text-red-600 hover:text-red-800"
+                      @click="openDeleteModal(row)"
+                    >
+                      Obriši
+                    </button>
+                  </template>
                 </td>
               </tr>
 

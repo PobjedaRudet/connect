@@ -10,6 +10,7 @@ const sections = [
     items: [
       { title: 'Aktivne izlaznice', href: route('passes.active') },
       { title: 'Sumarno', href: route('hr.izlaznice.sumarno') },
+      { title: 'Po danima', href: route('hr.izlaznice.mjesec') },
     ],
   },
   {
@@ -27,10 +28,11 @@ const sections = [
     icon: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>`,
     items: [
       { title: 'Šihterica', href: route('hr.sihterica') },
+      { title: 'Putni nalozi', href: route('hr.putni-nalozi') },
       { title: 'Poređenje ulaza/izlaza', href: route('hr.poredjenje') },
       { title: 'Masovna dodjela statusa', href: route('hr.statusi.masovno') },
       { title: 'Prekovremeni sati', href: route('hr.prekovremeni-sati') },
-      { title: 'Odobravanje prekovremenih', href: route('hr.prekovremeni.odobravanje') },
+      { title: 'Stimulacija', href: route('hr.stimulacija') },
       { title: 'Iskorištenje prekovremenih', href: route('hr.prekovremeni.iskoristenje') },
       { title: 'Odjeli i smjene', href: route('hr.smjene.dodjela') },
     ],

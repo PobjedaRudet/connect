@@ -7,8 +7,13 @@ use App\Models\AnnualLeaveDecision;
 use App\Models\AnnualLeaveUsage;
 use App\Models\AttendanceDayStatus;
 use App\Models\AttendanceRecord;
+use App\Models\Department;
+use App\Models\Employee;
 use App\Models\Shift;
 use App\Models\SickLeave;
+use App\Models\TravelOrder;
+use App\Models\User;
+use App\Services\OsmiceExportService;
 use App\Services\SihtericaAuditLogger;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -24,6 +29,130 @@ class SihtericaController extends Controller
     }
 
     public function index(Request $request)
+    {
+        return Inertia::render('HR/Sihterica', $this->viewData($request));
+    }
+
+    public function exportOsmice(Request $request, OsmiceExportService $exporter)
+    {
+        $departmentIds = $this->requestedDepartmentIds($request);
+        $redirect = [
+            'month' => $request->query('month'),
+            'department_id' => $request->query('department_id'),
+        ];
+
+        $departments = Department::query()->whereIn('id', $departmentIds)->pluck('name', 'id');
+        if ($departmentIds === [] || $departments->count() !== count($departmentIds)) {
+            return redirect()
+                ->route('hr.sihterica', array_filter($redirect))
+                ->with('error', 'Odaberite odjel. Svaki odjel ima svoj Osmice template.');
+        }
+
+        foreach ($departmentIds as $departmentId) {
+            if (!$this->canUseDepartment($request->user(), $departmentId)) {
+                return redirect()
+                    ->route('hr.sihterica', array_filter($redirect))
+                    ->with('error', 'Nemate pristup odabranom odjelu.');
+            }
+        }
+
+        $names = array_map(fn (int $id): string => (string) $departments[$id], $departmentIds);
+
+        // Više odjela ide u jedan fajl: koristi se template prvog odabranog odjela koji ga ima.
+        $templateDepartmentId = collect($departmentIds)->first(fn (int $id): bool => $exporter->hasTemplate($id));
+        if ($templateDepartmentId === null) {
+            return redirect()
+                ->route('hr.sihterica', array_filter($redirect))
+                ->with('error', 'Nema template-a za odjel ' . implode(' / ', $names) . '.');
+        }
+
+        return $exporter->download(
+            $this->viewData($request),
+            $departmentIds,
+            $names,
+            $templateDepartmentId,
+            trim((string) $request->query('search', ''))
+        );
+    }
+
+    public function storeOsmiceTemplate(Request $request, OsmiceExportService $exporter)
+    {
+        $validated = $request->validate([
+            'department_ids' => 'required|array|min:1',
+            'department_ids.*' => 'integer|distinct|exists:departments,id',
+            'template' => 'required|file|extensions:xlsx|max:10240',
+        ]);
+
+        $departmentIds = array_map('intval', $validated['department_ids']);
+        foreach ($departmentIds as $departmentId) {
+            if (!$this->canUseDepartment($request->user(), $departmentId)) {
+                return back()->with('error', 'Nemate pristup odabranom odjelu.');
+            }
+        }
+
+        try {
+            $exporter->storeTemplate($departmentIds, $request->file('template'));
+        } catch (\RuntimeException $exception) {
+            return back()->with('error', $exception->getMessage());
+        }
+
+        $departments = Department::query()->whereIn('id', $departmentIds)->pluck('name', 'id');
+        $names = implode(' / ', array_map(fn (int $id): string => (string) $departments[$id], $departmentIds));
+
+        return back()->with('success', count($departmentIds) > 1
+            ? 'Template za odjele ' . $names . ' je sačuvan.'
+            : 'Template za odjel ' . $names . ' je sačuvan.');
+    }
+
+    /**
+     * Odjeli za Osmice iz department_ids ("5,8"), inače department_id.
+     *
+     * @return list<int>
+     */
+    private function requestedDepartmentIds(Request $request): array
+    {
+        return $this->parseDepartmentIds($request->query('department_ids', $request->query('department_id')));
+    }
+
+    /**
+     * Admin filter na šihterici, kao resolveAdminDepartmentFilter, ali prima i više odjela ("5,8").
+     *
+     * @return list<int>|null  null = svi odjeli
+     */
+    private function resolveAdminDepartmentFilters(Request $request): ?array
+    {
+        if (!$request->query->has('department_id')) {
+            $default = $this->resolveDefaultAdminDepartmentId();
+
+            return $default !== null ? [$default] : null;
+        }
+
+        $requested = $this->parseDepartmentIds($request->query('department_id'));
+        $existing = Department::query()->whereIn('id', $requested)->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $departmentIds = array_values(array_filter($requested, fn (int $id) => in_array($id, $existing, true)));
+
+        return $departmentIds === [] ? null : $departmentIds;
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function parseDepartmentIds(mixed $raw): array
+    {
+        $values = is_array($raw) ? $raw : explode(',', (string) $raw);
+
+        return collect($values)
+            ->map(fn ($id) => (int) trim((string) $id))
+            ->filter(fn (int $id) => $id > 0)
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function viewData(Request $request): array
     {
         $monthParam = (string) $request->query('month', '');
         $monthParam = trim($monthParam);
@@ -59,15 +188,16 @@ class SihtericaController extends Controller
         $user = $request->user();
         $canFilterByDepartment = $this->canFilterEmployeesByDepartment($user);
 
-        $departmentId = null;
+        $departmentIds = null;
         if ($canFilterByDepartment) {
-            $departmentId = $this->resolveAdminDepartmentFilter($request);
+            $departmentIds = $this->resolveAdminDepartmentFilters($request);
         }
 
-        $employeesQuery = $this->scopedEmployeeQuery($user);
+        $employeesQuery = $this->visibleEmployeeQuery($user);
+        $editableEmployeeIds = $this->editableEmployeeIds($user);
 
-        if ($canFilterByDepartment && $departmentId !== null) {
-            $employeesQuery->where('dept', $departmentId);
+        if ($canFilterByDepartment && $departmentIds !== null) {
+            $employeesQuery->whereIn('dept', $departmentIds);
         }
 
         $employees = $employeesQuery->get(['id', 'empID', 'firstName', 'lastName', 'dept']);
@@ -102,6 +232,8 @@ class SihtericaController extends Controller
             'terminal_in',
             'terminal_out',
         ]);
+
+        $this->attachWeekendContext($records);
 
         $attendance = [];
         foreach ($records as $record) {
@@ -184,8 +316,8 @@ class SihtericaController extends Controller
                 $employeeId = (int) $decision->employee_id;
 
                 $partLabel = match ((string) $decision->part) {
-                    'ljetni' => 'Ljetni',
-                    'zimski' => 'Zimski',
+                    'ljetni' => 'I dio',
+                    'zimski' => 'II dio',
                     'jednodnevni' => 'Jednodnevni',
                     'ostalo' => 'Ostalo',
                     default => (string) $decision->part,
@@ -301,7 +433,7 @@ class SihtericaController extends Controller
         }
 
         $employeeNames = $employees->mapWithKeys(fn ($e) => [
-            (int) $e->id => trim((string) $e->lastName . ' ' . (string) $e->firstName),
+            (int) $e->id => trim((string) $e->firstName . ' ' . (string) $e->lastName),
         ]);
 
         // Priority (high → low): manual (osim P) > BO iznad P > GO∩BO > iskorištenje(8/rad) > rješenje(GO) > attendance > BO
@@ -445,6 +577,41 @@ class SihtericaController extends Controller
             }
         }
 
+        if (!empty($employeeIds) && Schema::hasTable('travel_orders')) {
+            $travelOrders = TravelOrder::query()
+                ->whereIn('employee_id', $employeeIds)
+                ->where('date_from', '<=', $monthEndDate)
+                ->where('date_to', '>=', $monthStartDate)
+                ->orderBy('id')
+                ->get(['id', 'employee_id', 'date_from', 'date_to', 'reason']);
+
+            foreach ($travelOrders as $order) {
+                $employeeId = (int) $order->employee_id;
+                $note = 'Putni nalog: ' . trim((string) $order->reason);
+
+                foreach ($this->workingDatesInRange(
+                    $order->date_from,
+                    $order->date_to,
+                    $monthStart,
+                    $monthEnd
+                ) as $dateKey) {
+                    if (!empty($locked[$employeeId][$dateKey]) || isset($boDays[$employeeId][$dateKey])) {
+                        continue;
+                    }
+
+                    $cell = $this->buildDayCell(
+                        $existingRecords($employeeId, $dateKey),
+                        true,
+                        '8',
+                        $note
+                    );
+                    $cell['from_travel_order'] = true;
+                    $attendance[$employeeId][$dateKey] = $cell;
+                    $locked[$employeeId][$dateKey] = true;
+                }
+            }
+        }
+
         usort($leaveOverlaps, function (array $a, array $b): int {
             $byName = strcmp((string) $a['employee_name'], (string) $b['employee_name']);
             if ($byName !== 0) {
@@ -454,21 +621,42 @@ class SihtericaController extends Controller
             return strcmp((string) $a['date'], (string) $b['date']);
         });
 
-        $shifts = Shift::orderBy('name')->get(['id', 'name', 'start_time', 'end_time']);
+        $shifts = Shift::orderBy('name')->get(['id', 'name', 'start_time', 'end_time', 'department_id']);
 
         $departments = [];
         if ($canFilterByDepartment) {
             $departments = $this->departmentFilterOptions();
         }
 
-        return Inertia::render('HR/Sihterica', [
+        $osmiceDepartmentIds = $employees->pluck('dept')
+            ->filter(fn ($id) => $id !== null && $id !== '')
+            ->map(fn ($id) => (int) $id);
+        if ($departmentIds !== null) {
+            $osmiceDepartmentIds = $osmiceDepartmentIds->merge($departmentIds);
+        }
+        $osmiceDepartmentIds = $osmiceDepartmentIds->unique()->values();
+
+        $osmiceExporter = app(OsmiceExportService::class);
+        $osmiceDepartments = Department::query()
+            ->whereIn('id', $osmiceDepartmentIds)
+            ->orderBy('name')
+            ->get(['id', 'name']);
+
+        // Admin vidi oznaku template-a za svaki odjel u filteru, i prije nego osvježi tabelu.
+        $osmiceTemplates = [];
+        foreach ($osmiceDepartments->pluck('id')->merge(array_column($departments, 'id'))->unique() as $templateDepartmentId) {
+            $osmiceTemplates[(string) $templateDepartmentId] = $osmiceExporter->hasTemplate((int) $templateDepartmentId);
+        }
+
+        return [
             'month' => $monthParam,
             'days' => $days,
             'employees' => $employees->map(fn ($e) => [
                 'id' => (int) $e->id,
                 'empID' => (int) $e->empID,
-                'full_name' => trim((string) $e->lastName . ' ' . (string) $e->firstName),
+                'full_name' => trim((string) $e->firstName . ' ' . (string) $e->lastName),
                 'department_id' => $e->dept !== null ? (int) $e->dept : null,
+                'can_edit' => $editableEmployeeIds === null || in_array((int) $e->id, $editableEmployeeIds, true),
             ])->values()->all(),
             'attendance' => $attendance,
             'leaveOverlaps' => $leaveOverlaps,
@@ -476,20 +664,48 @@ class SihtericaController extends Controller
             'canFilterByDepartment' => $canFilterByDepartment,
             'departments' => $departments,
             'filters' => [
-                'department_id' => $departmentId !== null ? (string) $departmentId : '',
+                'department_id' => $departmentIds !== null ? implode(',', $departmentIds) : '',
             ],
-        ]);
+            'osmiceDepartments' => $osmiceDepartments->map(fn ($department) => [
+                'id' => (int) $department->id,
+                'name' => (string) $department->name,
+            ])->values()->all(),
+            'osmiceTemplates' => $osmiceTemplates,
+        ];
+    }
+
+    private function canUseDepartment(?User $user, int $departmentId): bool
+    {
+        if ($this->hasGlobalEmployeeAccess($user)) {
+            return true;
+        }
+
+        return $this->visibleEmployeeQuery($user)
+            ->where('dept', $departmentId)
+            ->exists();
     }
 
     public function manualStore(Request $request)
     {
         $validated = $request->validate([
             'employee_id' => 'required|exists:employees,id',
-            'shift_id'    => 'nullable|exists:shifts,id',
+            'shift_id'    => 'required|integer|exists:shifts,id',
             'date'        => 'required|date',
             'entry_time'  => 'required|date_format:H:i',
             'exit_time'   => 'nullable|date_format:H:i',
+        ], [
+            'shift_id.required' => 'Odaberite smjenu.',
         ]);
+
+        if (!$this->canAccessEmployee($request->user(), (int) $validated['employee_id'])) {
+            return back()->withErrors(['employee_id' => 'Nemate pristup odabranom radniku.']);
+        }
+
+        if (!$this->shiftBelongsToEmployeeDepartment((int) $validated['employee_id'], (int) $validated['shift_id'])) {
+            return back()->withErrors([
+                'shift_id' => 'Odabrana smjena nije dodijeljena odjelu ovog radnika.',
+            ]);
+        }
 
         $tz = config('app.timezone');
         $date = $validated['date'];
@@ -506,13 +722,9 @@ class SihtericaController extends Controller
             $status = 'left';
         }
 
-        if (!$this->canAccessEmployee($request->user(), (int) $validated['employee_id'])) {
-            return back()->withErrors(['employee_id' => 'Nemate pristup odabranom radniku.']);
-        }
-
         $record = AttendanceRecord::create([
             'employee_id' => $validated['employee_id'],
-            'shift_id'    => $validated['shift_id'] ?: null,
+            'shift_id'    => (int) $validated['shift_id'],
             'entry_time'  => $entryTime,
             'effective_start' => $entryTime,
             'exit_time'   => $exitTime,
@@ -539,8 +751,16 @@ class SihtericaController extends Controller
             'date' => 'required|date',
             'entry_time' => 'required|date_format:H:i',
             'exit_time' => 'nullable|date_format:H:i',
-            'shift_id' => 'nullable|exists:shifts,id',
+            'shift_id' => 'required|integer|exists:shifts,id',
+        ], [
+            'shift_id.required' => 'Odaberite smjenu.',
         ]);
+
+        if (!$this->shiftBelongsToEmployeeDepartment((int) $record->employee_id, (int) $validated['shift_id'])) {
+            return back()->withErrors([
+                'shift_id' => 'Odabrana smjena nije dodijeljena odjelu ovog radnika.',
+            ]);
+        }
 
         $tz = config('app.timezone');
         $date = $validated['date'];
@@ -567,9 +787,7 @@ class SihtericaController extends Controller
             'late_flag' => null,
         ];
 
-        if (array_key_exists('shift_id', $validated)) {
-            $payload['shift_id'] = $validated['shift_id'] ?: null;
-        }
+        $payload['shift_id'] = (int) $validated['shift_id'];
 
         // Mark as manually corrected when HR edits punched times.
         $payload['terminal_in'] = $this->markTerminalEdited($record->terminal_in);
@@ -640,6 +858,50 @@ class SihtericaController extends Controller
         return $dates;
     }
 
+    private function attachWeekendContext($records): void
+    {
+        $employeeIds = $records->pluck('employee_id')
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->filter(fn ($id) => $id > 0)
+            ->values();
+
+        if ($employeeIds->isEmpty()) {
+            return;
+        }
+
+        $contextEmployees = Employee::query()
+            ->whereIn('id', $employeeIds->all())
+            ->get(['id', 'dept', 'stimulacija'])
+            ->keyBy('id');
+
+        $departmentIds = $contextEmployees->pluck('dept')
+            ->filter(fn ($dept) => is_numeric($dept))
+            ->map(fn ($dept) => (int) $dept)
+            ->unique()
+            ->values();
+
+        $columns = ['id'];
+        if (Schema::hasColumn('departments', 'vikend_redovan')) {
+            $columns[] = 'vikend_redovan';
+        }
+
+        $departments = $departmentIds->isEmpty()
+            ? collect()
+            : Department::query()->whereIn('id', $departmentIds->all())->get($columns)->keyBy('id');
+
+        foreach ($records as $record) {
+            $employee = $contextEmployees->get($record->employee_id);
+            if (!$employee) {
+                continue;
+            }
+
+            $departmentId = is_numeric($employee->dept) ? (int) $employee->dept : null;
+            $employee->setRelation('department', $departmentId ? $departments->get($departmentId) : null);
+            $record->setRelation('employee', $employee);
+        }
+    }
+
     private function buildDayCell(
         array $records,
         bool $manualStatus = false,
@@ -654,8 +916,13 @@ class SihtericaController extends Controller
         $totalMinutes = 0;
         $hasMinutes = false;
         $lateFlag = null;
+        $weekendOvertime = false;
 
         foreach ($records as $item) {
+            if (!empty($item['weekend_overtime'])) {
+                $weekendOvertime = true;
+                continue;
+            }
             if ($item['duration_minutes'] !== null) {
                 $totalMinutes += (int) $item['duration_minutes'];
                 $hasMinutes = true;
@@ -672,9 +939,10 @@ class SihtericaController extends Controller
             'entry_time' => $primary['entry_time'] ?? null,
             'exit_time' => $primary['exit_time'] ?? null,
             'duration_minutes' => $hasMinutes ? $totalMinutes : null,
+            'weekend_overtime' => $weekendOvertime,
             'duration_display' => $manualStatus
                 ? $manualCode
-                : (count($records) === 1 ? ($primary['duration_display'] ?? null) : null),
+                : (($weekendOvertime && !$hasMinutes) ? null : (count($records) === 1 ? ($primary['duration_display'] ?? null) : null)),
             'late_flag' => $lateFlag,
             'status' => $primary['status'] ?? null,
             'terminal_in' => $primary['terminal_in'] ?? null,
@@ -699,6 +967,7 @@ class SihtericaController extends Controller
     private function serializeRecord(AttendanceRecord $record): array
     {
         $tz = config('app.timezone');
+        $record->applyCalculatedDuration();
 
         return [
             'record_id' => (int) $record->id,
@@ -707,12 +976,26 @@ class SihtericaController extends Controller
             'exit_time' => $record->exit_time?->timezone($tz)->format('H:i'),
             'entry_date' => $record->entry_time?->timezone($tz)->toDateString(),
             'duration_minutes' => $record->duration_minutes,
+            'weekend_overtime' => $record->isBookedAsWeekendOvertime(),
             'duration_display' => $this->resolveDurationDisplay($record),
             'late_flag' => $record->late_flag,
             'status' => $record->status,
             'terminal_in' => $record->terminal_in,
             'terminal_out' => $record->terminal_out,
         ];
+    }
+
+    private function shiftBelongsToEmployeeDepartment(int $employeeId, int $shiftId): bool
+    {
+        $departmentId = Employee::query()->whereKey($employeeId)->value('dept');
+        if ($departmentId === null || $departmentId === '') {
+            return false;
+        }
+
+        return Shift::query()
+            ->whereKey($shiftId)
+            ->where('department_id', (int) $departmentId)
+            ->exists();
     }
 
     private function markTerminalEdited(?string $terminal): string

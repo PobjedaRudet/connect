@@ -10,11 +10,11 @@
   <div class="bg-white dark:bg-gray-800 p-4 rounded shadow grid grid-cols-1 md:grid-cols-8 gap-3 items-end">
           <div>
             <label class="block text-xs text-gray-500">Od</label>
-            <input v-model="filters.from" type="date" class="form-input w-full mt-1 border-2 border-blue-200 bg-blue-50 dark:bg-gray-900 rounded focus:border-blue-400 focus:ring-2 focus:ring-blue-200 transition" />
+            <DateInput v-model="filters.from" class="form-input w-full mt-1 border-2 border-blue-200 bg-blue-50 dark:bg-gray-900 rounded focus:border-blue-400 focus:ring-2 focus:ring-blue-200 transition" />
           </div>
           <div>
             <label class="block text-xs text-gray-500">Do</label>
-            <input v-model="filters.to" type="date" class="form-input w-full mt-1 border-2 border-blue-200 bg-blue-50 dark:bg-gray-900 rounded focus:border-blue-400 focus:ring-2 focus:ring-blue-200 transition" />
+            <DateInput v-model="filters.to" class="form-input w-full mt-1 border-2 border-blue-200 bg-blue-50 dark:bg-gray-900 rounded focus:border-blue-400 focus:ring-2 focus:ring-blue-200 transition" />
           </div>
           <div class="md:col-span-2">
             <label class="block text-xs text-gray-500">Objekat</label>
@@ -148,7 +148,7 @@
                   <div v-if="tooltip.order?.partner">{{ tooltip.order.partner.name }}</div>
                   <div v-if="!tooltip.order && tooltip.bar?.placeholder_label">Privremeni nalog: {{ tooltip.bar.placeholder_label }}</div>
                   <div>{{ tooltip.objekat }}</div>
-                  <div>{{ tooltip.start }} → {{ tooltip.end }}</div>
+                  <div>{{ formatDisplayDate(tooltip.start) }} → {{ formatDisplayDate(tooltip.end) }}</div>
                   <div v-if="tooltip.bar?.percent ?? tooltip.bar?.item?.percent ?? tooltip.bar?.plan?.percent">
                     <span>Planirano: {{ tooltip.bar?.percent ?? tooltip.bar?.item?.percent ?? tooltip.bar?.plan?.percent }}%</span>
                   </div>
@@ -188,12 +188,12 @@
             </div>
             <div v-if="insertForm.objekat==='Kompletiranje' || insertForm.objekat==='Kompletiranje Nonel'">
               <label class="block text-xs text-gray-500">Datum laboracije</label>
-              <input v-model="insertForm.laboracija_datum" type="date" class="form-input w-full mt-1" />
+              <DateInput v-model="insertForm.laboracija_datum" class="form-input w-full mt-1" />
             </div>
             <div class="grid grid-cols-2 gap-3">
               <div>
                 <label class="block text-xs text-gray-500">Početak</label>
-                <input v-model="insertForm.start_date" type="date" class="form-input w-full mt-1" />
+                <DateInput v-model="insertForm.start_date" class="form-input w-full mt-1" />
               </div>
               <div>
                 <label class="block text-xs text-gray-500">Trajanje (radni dani)</label>
@@ -223,7 +223,7 @@
             <div class="text-xs text-gray-500">
               <div><span class="font-semibold">Privremeni:</span> {{ linkContext.placeholder_label || '—' }}</div>
               <div><span class="font-semibold">Objekat:</span> {{ linkContext.objekat || '—' }}</div>
-              <div><span class="font-semibold">Raspon:</span> {{ linkContext.start }} → {{ linkContext.end }}</div>
+              <div><span class="font-semibold">Raspon:</span> {{ formatDisplayDate(linkContext.start) }} → {{ formatDisplayDate(linkContext.end) }}</div>
               <div v-if="linkContext.percent"><span class="font-semibold">Planirano:</span> {{ linkContext.percent }}%</div>
             </div>
             <div>
@@ -246,6 +246,7 @@
 
 <script setup>
 import { ref, computed } from 'vue';
+import DateInput from '@/Components/DateInput.vue';
 import { router } from '@inertiajs/vue3';
 import ProductionAppLayout from '@/Layouts/ProductionAppLayout.vue';
 
@@ -632,6 +633,14 @@ function reload() {
 
 // Tooltip & click handlers
 const containerRef = ref(null);
+const formatDisplayDate = (value) => {
+  if (!value) return ''
+  const match = String(value).trim().match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/)
+  if (!match) return value
+  const date = `${match[3]}-${match[2]}-${match[1]}`
+  return match[4] ? `${date} ${match[4]}:${match[5]}` : date
+}
+
 const tooltip = ref({ visible: false, x: 0, y: 0, order: null, objekat: '', start: '', end: '' });
 function showTooltip(e, bar) {
   tooltip.value.visible = true;

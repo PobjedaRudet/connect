@@ -47,13 +47,25 @@ class AnnualLeaveDecisionPagesController extends Controller
             ])
             ->values();
 
+        $visibleEmployeeIds = $this->visibleEmployeeQuery($user)
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+        $editableEmployeeIds = $this->editableEmployeeIds($user);
+
         $rowsQuery = AnnualLeaveDecision::query()
             ->with(['employee:id,firstName,lastName'])
             ->withSum('usages as used_days_sum', 'days')
             ->orderByDesc('year')
             ->orderByDesc('id');
 
-        $this->constrainToAccessibleEmployees($rowsQuery, $user);
+        if (!$this->hasGlobalEmployeeAccess($user)) {
+            if (empty($visibleEmployeeIds)) {
+                $rowsQuery->whereRaw('1 = 0');
+            } else {
+                $rowsQuery->whereIn('employee_id', $visibleEmployeeIds);
+            }
+        }
 
         $decisions = $rowsQuery
             ->paginate(self::LIST_PER_PAGE)
@@ -74,6 +86,7 @@ class AnnualLeaveDecisionPagesController extends Controller
                 'carried_over_days' => (int) round((float) $d->carried_over_days, 0),
                 'used_days' => (int) round((float) ($d->used_days_sum ?? 0), 0),
                 'note' => $d->note,
+                'can_edit' => $editableEmployeeIds === null || in_array((int) $d->employee_id, $editableEmployeeIds, true),
             ]);
 
         return Inertia::render('HR/GodisnjiRjesenjaLista', [

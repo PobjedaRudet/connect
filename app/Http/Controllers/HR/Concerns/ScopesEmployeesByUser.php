@@ -27,6 +27,29 @@ trait ScopesEmployeesByUser
     }
 
     /**
+     * HR koji nije šef vodi samo odjel sa svog kartona uposlenika (isti email).
+     */
+    protected function managedDepartmentId(?User $user): ?int
+    {
+        if (!$user || $this->hasGlobalEmployeeAccess($user)) {
+            return null;
+        }
+
+        if (trim((string) ($user->funkcija ?? '')) !== 'HR') {
+            return null;
+        }
+
+        $email = trim((string) ($user->email ?? ''));
+        if ($email === '') {
+            return null;
+        }
+
+        $dept = Employee::query()->where('email', $email)->value('dept');
+
+        return is_numeric($dept) ? (int) $dept : null;
+    }
+
+    /**
      * Only admins get the department dropdown filter.
      */
     protected function canFilterEmployeesByDepartment(?User $user): bool
@@ -100,46 +123,72 @@ trait ScopesEmployeesByUser
     }
 
     /**
-     * Limit an Employee query to those supervised by the user (nadlezne_osobe).
-     * Does not filter by Active.
+     * Pregled uposlenika. HR svog odjela vidi sve aktivne kartone.
+     * Šihterica, bolovanja i izlaznice i dalje idu kroz visibleEmployeeQuery.
      */
-    protected function scopeEmployeesSupervisedBy(Builder $query, User $user): Builder
+    protected function employeeDirectoryQuery(?User $user): Builder
     {
-        $uid = $user->id;
+        if ($this->hasGlobalEmployeeAccess($user) || $this->managedDepartmentId($user) !== null) {
+            return Employee::query()
+                ->where(function ($q) {
+                    $q->whereNull('Active')->orWhere('Active', 1);
+                })
+                ->orderBy('lastName')
+                ->orderBy('firstName');
+        }
 
-        return $query->where(function (Builder $q) use ($uid) {
-            $q->whereJsonContains('nadlezne_osobe', (int) $uid)
-              ->orWhereJsonContains('nadlezne_osobe', (string) $uid);
-        });
+        return $this->visibleEmployeeQuery($user);
     }
 
     /**
-     * Constrain a related query (with employee_id / employee relation) to employees
-     * the user may access. Global access is unrestricted. Does not filter by Active.
+     * Izmjena kartona sa stranice uposlenika. HR svog odjela može otvoriti svakog.
      */
-    protected function constrainToAccessibleEmployees(Builder $relatedQuery, ?User $user): void
+    protected function canEditEmployeeDirectory(?User $user, int $employeeId): bool
     {
-        if ($this->hasGlobalEmployeeAccess($user)) {
-            return;
+        if ($this->managedDepartmentId($user) !== null) {
+            return Employee::query()->whereKey($employeeId)->exists();
         }
 
-        if (!$user) {
-            $relatedQuery->whereRaw('0 = 1');
-
-            return;
-        }
-
-        $relatedQuery->whereHas('employee', function (Builder $q) use ($user) {
-            $this->scopeEmployeesSupervisedBy($q, $user);
-        });
+        return $this->canAccessEmployee($user, $employeeId);
     }
 
     /**
-     * Return an Employee query scoped to the given user.
+     * Employees the user may edit.
      * - Admins / Šef HR: all active employees
-     * - Others (incl. HR): only employees whose nadlezne_osobe contains the user's ID
+     * - HR svog odjela: taj odjel i radnici gdje je upisana kao nadležna osoba
+     * - Others: only employees whose nadlezne_osobe contains the user's ID
      */
     protected function scopedEmployeeQuery(?User $user): Builder
+    {
+        return $this->employeeQueryForUser($user, false);
+    }
+
+    /**
+     * Employees the user may view.
+     * Same as edit scope, plus employees whose pass_approvers contains the user's ID.
+     */
+    protected function visibleEmployeeQuery(?User $user): Builder
+    {
+        return $this->employeeQueryForUser($user, true);
+    }
+
+    /**
+     * Check whether the given user may edit the specified employee.
+     */
+    protected function canAccessEmployee(?User $user, int $employeeId): bool
+    {
+        return $this->userMatchesEmployee($user, $employeeId, false);
+    }
+
+    /**
+     * Check whether the given user may view the specified employee.
+     */
+    protected function canViewEmployee(?User $user, int $employeeId): bool
+    {
+        return $this->userMatchesEmployee($user, $employeeId, true);
+    }
+
+    protected function employeeQueryForUser(?User $user, bool $includePassApprovers): Builder
     {
         $query = Employee::query()
             ->where(function ($q) {
@@ -152,17 +201,20 @@ trait ScopesEmployeesByUser
             return $query;
         }
 
+        if ($user && ($deptId = $this->managedDepartmentId($user))) {
+            $this->whereDepartmentOrAssigned($query, $deptId, $user, $includePassApprovers);
+
+            return $query;
+        }
+
         if ($user) {
-            $this->scopeEmployeesSupervisedBy($query, $user);
+            $this->whereUserAssigned($query, $user, $includePassApprovers);
         }
 
         return $query;
     }
 
-    /**
-     * Check whether the given user may access the specified employee.
-     */
-    protected function canAccessEmployee(?User $user, int $employeeId): bool
+    protected function userMatchesEmployee(?User $user, int $employeeId, bool $includePassApprovers): bool
     {
         if (!$user) {
             return false;
@@ -172,9 +224,58 @@ trait ScopesEmployeesByUser
             return true;
         }
 
-        return $this->scopeEmployeesSupervisedBy(
-            Employee::where('id', $employeeId),
-            $user
-        )->exists();
+        $query = Employee::query()->whereKey($employeeId);
+
+        $deptId = $this->managedDepartmentId($user);
+        if ($deptId !== null) {
+            $this->whereDepartmentOrAssigned($query, $deptId, $user, $includePassApprovers);
+        } else {
+            $this->whereUserAssigned($query, $user, $includePassApprovers);
+        }
+
+        return $query->exists();
+    }
+
+    /**
+     * HR svog odjela: cijeli svoj odjel plus radnici iz drugih odjela gdje je upisana kao nadležna osoba.
+     */
+    protected function whereDepartmentOrAssigned(Builder $query, int $deptId, User $user, bool $includePassApprovers): void
+    {
+        $query->where(function ($q) use ($deptId, $user, $includePassApprovers) {
+            $q->where('dept', (string) $deptId)
+                ->orWhere('dept', $deptId)
+                ->orWhere(fn ($assigned) => $this->whereUserAssigned($assigned, $user, $includePassApprovers));
+        });
+    }
+
+    /**
+     * Employee ids the user may edit. Null means every employee.
+     *
+     * @return list<int>|null
+     */
+    protected function editableEmployeeIds(?User $user): ?array
+    {
+        if ($this->hasGlobalEmployeeAccess($user)) {
+            return null;
+        }
+
+        return $this->scopedEmployeeQuery($user)
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+    }
+
+    protected function whereUserAssigned(Builder $query, User $user, bool $includePassApprovers): void
+    {
+        $uid = $user->id;
+        $query->where(function ($q) use ($uid, $includePassApprovers) {
+            $q->whereJsonContains('nadlezne_osobe', (int) $uid)
+                ->orWhereJsonContains('nadlezne_osobe', (string) $uid);
+
+            if ($includePassApprovers) {
+                $q->orWhereJsonContains('pass_approvers', (int) $uid)
+                    ->orWhereJsonContains('pass_approvers', (string) $uid);
+            }
+        });
     }
 }

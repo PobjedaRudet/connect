@@ -10,6 +10,7 @@ const groups = [
       { label: 'Danas', href: route('hr.izlaznice.danas'), route: 'hr.izlaznice.danas' },
       { label: 'Odobravanje', href: route('hr.izlaznice.auto'), route: 'hr.izlaznice.auto' },
       { label: 'Sumarno', href: route('hr.izlaznice.sumarno'), route: 'hr.izlaznice.sumarno' },
+      { label: 'Po danima', href: route('hr.izlaznice.mjesec'), route: 'hr.izlaznice.mjesec' },
     ],
   },
   {
@@ -22,9 +23,10 @@ const groups = [
     label: 'Evidencija',
     links: [
       { label: 'Šihterica', href: route('hr.sihterica'), route: 'hr.sihterica' },
+      { label: 'Putni nalozi', href: route('hr.putni-nalozi'), route: 'hr.putni-nalozi' },
       { label: 'Statusi', href: route('hr.statusi.masovno'), route: 'hr.statusi.masovno' },
       { label: 'Prekovremeni', href: route('hr.prekovremeni-sati'), route: 'hr.prekovremeni-sati' },
-      { label: 'Odobravanje PK', href: route('hr.prekovremeni.odobravanje'), route: 'hr.prekovremeni.odobravanje' },
+      { label: 'Stimulacija', href: route('hr.stimulacija'), route: 'hr.stimulacija' },
       { label: 'Iskorištenje PK', href: route('hr.prekovremeni.iskoristenje'), route: 'hr.prekovremeni.iskoristenje' },
       { label: 'Smjene', href: route('hr.smjene.dodjela'), route: 'hr.smjene.dodjela' },
     ],

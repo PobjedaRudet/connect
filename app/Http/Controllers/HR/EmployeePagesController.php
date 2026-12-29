@@ -53,6 +53,7 @@ class EmployeePagesController extends Controller
 
             'period' => ['nullable', 'integer'],
             'risk' => ['nullable', 'boolean'],
+            'stimulacija' => ['sometimes', 'boolean'],
             'radno_mjesto' => ['nullable', 'string', 'max:255'],
             'sex' => ['nullable', 'string', 'max:10'],
             'funkcija_id' => ['nullable', 'string', 'max:100'],
@@ -85,6 +86,9 @@ class EmployeePagesController extends Controller
 
         $employee->period = $data['period'] ?? null;
         $employee->rizik = array_key_exists('risk', $data) ? (bool) $data['risk'] : null;
+        if (array_key_exists('stimulacija', $data)) {
+            $employee->stimulacija = (bool) $data['stimulacija'];
+        }
         $employee->radno_mjesto = $data['radno_mjesto'] ?? null;
         $employee->sex = $data['sex'] ?? null;
         if (array_key_exists('funkcija_id', $data)) {
@@ -111,8 +115,13 @@ class EmployeePagesController extends Controller
 
     public function form(Request $request, ?Employee $employee = null): Response
     {
-        if ($employee && !$this->canAccessEmployee($request->user(), $employee->id)) {
+        if ($employee && !$this->canEditEmployeeDirectory($request->user(), $employee->id)) {
             abort(403, 'Nemate pristup ovom uposleniku.');
+        }
+
+        $managedDepartmentId = $this->managedDepartmentId($request->user());
+        if (!$employee && $request->user() && trim((string) $request->user()->funkcija) === 'HR' && $managedDepartmentId === null && !$this->hasGlobalEmployeeAccess($request->user())) {
+            abort(403, 'Vaš nalog nije vezan za odjel, pa ne možete unositi uposlenike.');
         }
 
         $departments = Department::orderBy('name')->get(['id', 'name']);
@@ -138,6 +147,7 @@ class EmployeePagesController extends Controller
             'sex' => $employee->sex,
             'phone' => null,
             'risk' => $employee->rizik,
+            'stimulacija' => (bool) $employee->stimulacija,
             'period' => $employee->period,
             'status' => $employee->status,
             'home_county' => $employee->homeCounty,
@@ -148,6 +158,17 @@ class EmployeePagesController extends Controller
             'pass_approvers' => $employee->pass_approvers ?? [],
         ] : null;
 
+        $lockedDepartmentId = null;
+        $departmentLockMessage = null;
+        if ($managedDepartmentId !== null) {
+            $currentDepartmentId = $employee && is_numeric($employee->dept) ? (int) $employee->dept : null;
+            $lockedDepartmentId = $currentDepartmentId ?? $managedDepartmentId;
+            $ownsDepartment = $employee === null || $currentDepartmentId === $managedDepartmentId;
+            $departmentLockMessage = $ownsDepartment
+                ? 'Odjel je zaključan. Uposlenik ostaje u vašem odjelu, a vi ste nadležna osoba.'
+                : 'Odjel je zaključan i ostaje postojeći.';
+        }
+
         return Inertia::render('HR/UposleniciForma', [
             'employee' => $employeePayload,
             'departments' => $departments,
@@ -155,12 +176,15 @@ class EmployeePagesController extends Controller
             'supervisors' => $supervisors,
             'radnaMjesta' => $radnaMjesta,
             'cancelUrl' => route('hr.uposlenici.pregled'),
+            'lockedDepartmentId' => $lockedDepartmentId,
+            'departmentLockMessage' => $departmentLockMessage,
         ]);
     }
 
     public function store(Request $request)
     {
         $data = $this->validateEmployee($request);
+        $this->applyDepartmentManagerRules($request, $data, null);
 
         $employee = new Employee();
         $this->fillEmployee($employee, $data);
@@ -172,11 +196,12 @@ class EmployeePagesController extends Controller
 
     public function update(Request $request, Employee $employee)
     {
-        if (!$this->canAccessEmployee($request->user(), $employee->id)) {
+        if (!$this->canEditEmployeeDirectory($request->user(), $employee->id)) {
             abort(403, 'Nemate pristup ovom uposleniku.');
         }
 
         $data = $this->validateEmployee($request, $employee);
+        $this->applyDepartmentManagerRules($request, $data, $employee);
 
         $this->fillEmployee($employee, $data);
 
@@ -191,7 +216,10 @@ class EmployeePagesController extends Controller
 
         $departments = Department::pluck('name', 'id');
 
-        $employeesQuery = $this->scopedEmployeeQuery($request->user());
+        $employeesQuery = $this->employeeDirectoryQuery($request->user());
+        $editableEmployeeIds = $this->managedDepartmentId($request->user()) !== null
+            ? null
+            : $this->editableEmployeeIds($request->user());
 
         if ($search !== '') {
             $employeesQuery->where(function ($q) use ($search) {
@@ -209,7 +237,7 @@ class EmployeePagesController extends Controller
 
         $employees = $employeesQuery
             ->paginate(30)
-            ->through(function ($e) use ($departments) {
+            ->through(function ($e) use ($departments, $editableEmployeeIds) {
                 return [
                     'id' => (int) $e->id,
                     'empID' => $e->empID,
@@ -223,6 +251,8 @@ class EmployeePagesController extends Controller
                     'phone' => null,
                     'status' => $e->status,
                     'active' => (bool) $e->Active,
+                    'stimulacija' => (bool) $e->stimulacija,
+                    'can_edit' => $editableEmployeeIds === null || in_array((int) $e->id, $editableEmployeeIds, true),
                 ];
             })
             ->appends(['search' => $search]);
@@ -236,7 +266,7 @@ class EmployeePagesController extends Controller
 
     public function updateRadnoMjesto(Request $request, Employee $employee)
     {
-        if (!$this->canAccessEmployee($request->user(), $employee->id)) {
+        if (!$this->canEditEmployeeDirectory($request->user(), $employee->id)) {
             abort(403, 'Nemate pristup ovom uposleniku.');
         }
 
@@ -251,5 +281,46 @@ class EmployeePagesController extends Controller
             'success' => true,
             'radno_mjesto' => $employee->radno_mjesto,
         ]);
+    }
+
+    /**
+     * HR svog odjela ne mijenja odjel i ostaje nadležna osoba za radnike tog odjela.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function applyDepartmentManagerRules(Request $request, array &$data, ?Employee $employee): void
+    {
+        $managedDepartmentId = $this->managedDepartmentId($request->user());
+        if ($managedDepartmentId === null) {
+            return;
+        }
+
+        if ($employee === null) {
+            $data['department_id'] = $managedDepartmentId;
+        } elseif (is_numeric($employee->dept)) {
+            $data['department_id'] = (int) $employee->dept;
+        } else {
+            $data['department_id'] = $managedDepartmentId;
+        }
+
+        $targetDepartmentId = (int) ($data['department_id'] ?? 0);
+        if ($employee !== null && $targetDepartmentId !== $managedDepartmentId) {
+            return;
+        }
+
+        $userId = (int) $request->user()->id;
+        $approvers = array_map('intval', $data['pass_approvers'] ?? []);
+        if (in_array($userId, $approvers, true)) {
+            $data['pass_approvers'] = array_values(array_filter(
+                $approvers,
+                fn (int $id) => $id !== $userId
+            ));
+        }
+
+        $supervisors = array_map('intval', $data['nadlezne_osobe'] ?? []);
+        if (!in_array($userId, $supervisors, true)) {
+            $supervisors[] = $userId;
+        }
+        $data['nadlezne_osobe'] = array_values(array_unique($supervisors));
     }
 }

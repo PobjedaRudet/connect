@@ -33,6 +33,31 @@ Schedule::command('app:close-stale-passes')
     ->everyMinute()
     ->description('Automatski zatvara otvorene izlaznice na kraj smjene.');
 
+Schedule::command('app:notify-attendance-mismatches')
+    ->dailyAt('08:00')
+    ->timezone(config('app.timezone'))
+    ->description('Evidentira neslaganja dolaska i odlaska. Mail ide u 06:30.');
+
+Schedule::command('app:send-pending-attendance-mails')
+    ->dailyAt('06:30')
+    ->timezone(config('app.timezone'))
+    ->description('Šalje odložene mailove automatske odjave i neslaganja dolaska.');
+
+Schedule::command('app:auto-shift-close I')
+    ->dailyAt('23:00')
+    ->timezone(config('app.timezone'))
+    ->description('Automatska odjava I smjene u 23:00 ako radnik nije odjavljen.');
+
+Schedule::command('app:auto-shift-close II')
+    ->dailyAt('03:00')
+    ->timezone(config('app.timezone'))
+    ->description('Automatska odjava II smjene u 03:00 ako radnik nije odjavljen.');
+
+Schedule::command('app:auto-shift-close III')
+    ->dailyAt('09:00')
+    ->timezone(config('app.timezone'))
+    ->description('Automatska odjava III smjene u 09:00 ako radnik nije odjavljen.');
+
 
 Artisan::command('app:doctor {--queue-ping} {--mail=}', function () {
     $out = [];

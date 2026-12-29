@@ -3,6 +3,7 @@
 use App\Http\Controllers\ApprovalController;
 use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\Admin\SihtericaAuditController;
+use App\Http\Controllers\Admin\UserPagesController;
 use App\Http\Controllers\EmployeeController;
 use App\Http\Controllers\HolidayController;
 use App\Http\Controllers\HR\AnnualLeaveApiController;
@@ -16,9 +17,12 @@ use App\Http\Controllers\HR\EmployeePagesController;
 use App\Http\Controllers\HR\OvertimeApprovalPagesController;
 use App\Http\Controllers\HR\OvertimePagesController;
 use App\Http\Controllers\HR\OvertimeUsagePagesController;
+use App\Http\Controllers\HR\PassGridPagesController;
 use App\Http\Controllers\HR\PassSummaryPagesController;
 use App\Http\Controllers\HR\SihtericaController;
+use App\Http\Controllers\HR\StimulationPagesController;
 use App\Http\Controllers\HR\SickLeavePagesController;
+use App\Http\Controllers\HR\TravelOrderPagesController;
 use App\Http\Controllers\LeaveController;
 use App\Http\Controllers\PartnerController;
 use App\Http\Controllers\PassController;
@@ -45,7 +49,10 @@ use App\Http\Controllers\TrecaLica\VisitLogController;
 use App\Http\Controllers\UpcomingExamsController;
 use App\Services\OvertimeService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Schema;
 use Inertia\Inertia;
 
 /*
@@ -102,6 +109,15 @@ Route::middleware(['auth', 'adminOnly'])->prefix('admin')->group(function () {
 
     Route::get('/sihterica-audit', [SihtericaAuditController::class, 'index'])
         ->name('admin.sihterica-audit');
+
+    Route::get('/korisnici', [UserPagesController::class, 'index'])
+        ->name('admin.korisnici');
+    Route::post('/korisnici', [UserPagesController::class, 'store'])
+        ->name('admin.korisnici.store');
+    Route::put('/korisnici/{user}', [UserPagesController::class, 'update'])
+        ->name('admin.korisnici.update');
+    Route::put('/korisnici/{user}/lozinka', [UserPagesController::class, 'resetPassword'])
+        ->name('admin.korisnici.lozinka');
 });
 
 // ╔═══════════════════════════════════════════════════════════════════════╗
@@ -357,7 +373,7 @@ Route::middleware('auth')->group(function () {
 // ║  6. RESURSI, IZLAZNICE, HR                                        ║
 // ╚═══════════════════════════════════════════════════════════════════════╝
 
-Route::middleware('auth', 'adminOrFunkcije:HR,Šef HR,IT,Radnik, Šef PPZ,Šef finansija,Šef službe za SZOI,Direktor Komercijale
+Route::middleware('auth', 'adminOrFunkcije:HR,Šef HR,IT,Radnik, Šef PPZ,Šef finansija,Šef službe za SZOI,Izvršni direktor ekonomskih i KOP poslova,Direktor Komercijale
 ,Šef Komercijale')->group(function () {
 
     // ── Profil ──
@@ -383,6 +399,10 @@ Route::middleware('auth', 'adminOrFunkcije:HR,Šef HR,IT,Radnik, Šef PPZ,Šef f
         ->name('hr.izlaznice.auto.approve');
     Route::get('/hr/izlaznice-sumarno', [PassSummaryPagesController::class, 'index'])
         ->name('hr.izlaznice.sumarno');
+    Route::get('/hr/izlaznice-mjesec', [PassGridPagesController::class, 'index'])
+        ->name('hr.izlaznice.mjesec');
+    Route::get('/hr/izlaznice-mjesec/export', [PassGridPagesController::class, 'export'])
+        ->name('hr.izlaznice.mjesec.export');
     Route::patch('/passes/{pass}/type', [PassController::class, 'updateType'])->name('passes.updateType');
     Route::post('/passes/{pass}/confirm', [PassController::class, 'confirm'])->name('passes.confirm');
     Route::resource('passes', PassController::class);
@@ -390,7 +410,7 @@ Route::middleware('auth', 'adminOrFunkcije:HR,Šef HR,IT,Radnik, Šef PPZ,Šef f
     // ┌───────────────────────────────────────────────────────────────────┐
     // │  HR — samo HR korisnik ili admin                                │
     // └───────────────────────────────────────────────────────────────────┘
-    Route::middleware('adminOrFunkcije:HR, Šef HR, IT, Šef PPZ,Šef finansija,Šef službe za SZOI,Šef Komercijale,
+    Route::middleware('adminOrFunkcije:HR, Šef HR, IT, Šef PPZ,Šef finansija,Šef službe za SZOI,Šef Komercijale, Izvršni direktor ekonomskih i KOP poslova,
     Direktor Komercijale')->group(function () {
 
         Route::get('/sector/hr', function () {
@@ -418,10 +438,14 @@ Route::middleware('auth', 'adminOrFunkcije:HR,Šef HR,IT,Radnik, Šef PPZ,Šef f
         Route::delete('/hr/godisnji-rjesenja/{decision}', [AnnualLeaveDecisionPagesController::class, 'destroy'])->name('hr.godisnji.rjesenja.destroy');
         Route::get('/hr/godisnji-iskoristenje', [AnnualLeaveUsagePagesController::class, 'index'])->name('hr.godisnji.iskoristenje');
         Route::post('/hr/godisnji-iskoristenje', [AnnualLeaveUsagePagesController::class, 'store'])->name('hr.godisnji.iskoristenje.store');
+        Route::put('/hr/godisnji-iskoristenje/{usage}', [AnnualLeaveUsagePagesController::class, 'update'])->name('hr.godisnji.iskoristenje.update');
+        Route::delete('/hr/godisnji-iskoristenje/{usage}', [AnnualLeaveUsagePagesController::class, 'destroy'])->name('hr.godisnji.iskoristenje.destroy');
 
         // Bolovanja
         Route::get('/hr/bolovanja', [SickLeavePagesController::class, 'index'])->name('hr.bolovanja');
         Route::post('/hr/bolovanja', [SickLeavePagesController::class, 'store'])->name('hr.bolovanja.store');
+        Route::put('/hr/bolovanja/{sickLeave}', [SickLeavePagesController::class, 'update'])->name('hr.bolovanja.update');
+        Route::delete('/hr/bolovanja/{sickLeave}', [SickLeavePagesController::class, 'destroy'])->name('hr.bolovanja.destroy');
 
         // API — godišnji odmori
         Route::get('/api/godisnji/balance', [AnnualLeaveApiController::class, 'balance'])->name('api.godisnji.balance');
@@ -434,21 +458,23 @@ Route::middleware('auth', 'adminOrFunkcije:HR,Šef HR,IT,Radnik, Šef PPZ,Šef f
 
         // Šihterica
         Route::get('/hr/sihterica', [SihtericaController::class, 'index'])->name('hr.sihterica');
+        Route::get('/hr/sihterica/export', [SihtericaController::class, 'exportOsmice'])->name('hr.sihterica.export');
+        Route::post('/hr/sihterica/template', [SihtericaController::class, 'storeOsmiceTemplate'])->name('hr.sihterica.template');
         Route::post('/hr/sihterica/manual', [SihtericaController::class, 'manualStore'])->name('hr.sihterica.manual');
         Route::put('/hr/sihterica/{record}', [SihtericaController::class, 'update'])->name('hr.sihterica.update');
         Route::delete('/hr/sihterica/{record}', [SihtericaController::class, 'destroy'])->name('hr.sihterica.destroy');
 
-        // Masovna dodjela statusa — samo admin ili Šef HR
-        Route::middleware('adminOrFunkcije:Šef HR')->group(function () {
-            Route::get('/hr/masovna-dodjela-statusa', [BulkDayStatusPagesController::class, 'index'])->name('hr.statusi.masovno');
-            Route::post('/hr/masovna-dodjela-statusa', [BulkDayStatusPagesController::class, 'store'])->name('hr.statusi.masovno.store');
-        });
+        Route::get('/hr/putni-nalozi', [TravelOrderPagesController::class, 'index'])->name('hr.putni-nalozi');
+        Route::post('/hr/putni-nalozi', [TravelOrderPagesController::class, 'store'])->name('hr.putni-nalozi.store');
+        Route::delete('/hr/putni-nalozi/{travelOrder}', [TravelOrderPagesController::class, 'destroy'])->name('hr.putni-nalozi.destroy');
+
+        // Masovna dodjela statusa — admin i Šef HR za sve, ostali samo za nadležne uposlenike
+        Route::get('/hr/masovna-dodjela-statusa', [BulkDayStatusPagesController::class, 'index'])->name('hr.statusi.masovno');
+        Route::post('/hr/masovna-dodjela-statusa', [BulkDayStatusPagesController::class, 'store'])->name('hr.statusi.masovno.store');
 
         // Prekovremeni sati
         Route::get('/hr/prekovremeni-sati', [OvertimePagesController::class, 'index'])->name('hr.prekovremeni-sati');
-        Route::get('/hr/prekovremeni-odobravanje', [OvertimeApprovalPagesController::class, 'index'])->name('hr.prekovremeni.odobravanje');
-        Route::post('/hr/prekovremeni-odobravanje/{overtime}/odobri', [OvertimeApprovalPagesController::class, 'approve'])->name('hr.prekovremeni.odobri');
-        Route::post('/hr/prekovremeni-odobravanje/{overtime}/odbij', [OvertimeApprovalPagesController::class, 'reject'])->name('hr.prekovremeni.odbij');
+        Route::get('/hr/stimulacija', [StimulationPagesController::class, 'index'])->name('hr.stimulacija');
         Route::get('/hr/prekovremeni-iskoristenje', [OvertimeUsagePagesController::class, 'index'])->name('hr.prekovremeni.iskoristenje');
         Route::post('/hr/prekovremeni-iskoristenje', [OvertimeUsagePagesController::class, 'store'])->name('hr.prekovremeni.iskoristenje.store');
 
@@ -526,6 +552,135 @@ Route::get('/late-arrival-approval/{pass}', [\App\Http\Controllers\LateArrivalAp
 Route::get('/pass-email-approval/{pass}', [\App\Http\Controllers\LateArrivalApprovalController::class, 'chooseFromEmail'])
     ->name('pass.email.approval')
     ->middleware('signed');
+
+// Jednokratno: tabela attendance_stimulations i kolona employees.stimulacija.
+// Ne briše podatke i ne mijenja ostale kolone.
+Route::get('/ops/kreiraj-attendance-stimulations', function (Request $request) {
+    $token = (string) $request->query('token', '');
+    if (! hash_equals('stim-tabela-4c8e1a9b7d2f6e0c', $token)) {
+        abort(404);
+    }
+
+    $steps = [
+        [
+            'migration' => '2026_10_23_000001_add_stimulacija_to_employees_table',
+            'ready' => fn () => Schema::hasColumn('employees', 'stimulacija'),
+            'done' => 'Dodana je kolona employees.stimulacija (podrazumijevano 0). Ostale kolone nisu mijenjane.',
+            'exists' => 'Kolona employees.stimulacija već postoji.',
+        ],
+        [
+            'migration' => '2026_10_23_000003_create_attendance_stimulations_table',
+            'ready' => fn () => Schema::hasTable('attendance_stimulations'),
+            'done' => 'Kreirana je samo tabela attendance_stimulations.',
+            'exists' => 'Tabela attendance_stimulations već postoji. Nije kreirana ponovo.',
+        ],
+    ];
+
+    $lines = [];
+
+    try {
+        foreach ($steps as $step) {
+            $path = database_path('migrations/'.$step['migration'].'.php');
+            if (! is_file($path)) {
+                return response('Migracijski fajl nije na serveru: '.$step['migration'].'.php', 500)
+                    ->header('Content-Type', 'text/plain; charset=UTF-8');
+            }
+
+            if (! ($step['ready'])()) {
+                $exit = Artisan::call('migrate', [
+                    '--path' => $path,
+                    '--realpath' => true,
+                    '--force' => true,
+                ]);
+                $output = trim(Artisan::output());
+                if ($output !== '') {
+                    $lines[] = $output;
+                }
+                if ($exit !== 0 || ! ($step['ready'])()) {
+                    return response(implode("\n", $lines)."\nKorak nije završen: {$step['migration']}. Ništa drugo nije dirano.", 500)
+                        ->header('Content-Type', 'text/plain; charset=UTF-8');
+                }
+                $lines[] = $step['done'];
+            } else {
+                $lines[] = $step['exists'];
+            }
+
+            $recorded = DB::table('migrations')->where('migration', $step['migration'])->exists();
+            if (! $recorded) {
+                $batch = ((int) DB::table('migrations')->max('batch')) + 1;
+                DB::table('migrations')->insert([
+                    'migration' => $step['migration'],
+                    'batch' => $batch,
+                ]);
+            }
+        }
+
+        $lines[] = 'Postojeći podaci nisu brisani.';
+    } catch (\Throwable $e) {
+        return response("Greška: {$e->getMessage()}\nNišta drugo nije dirano.", 500)
+            ->header('Content-Type', 'text/plain; charset=UTF-8');
+    }
+
+    return response(implode("\n", $lines), 200)
+        ->header('Content-Type', 'text/plain; charset=UTF-8');
+});
+
+// Jednokratno: kolona gate_logs.offline.
+// Ne briše podatke i ne mijenja ostale kolone.
+Route::get('/ops/dodaj-gate-logs-offline', function (Request $request) {
+    $token = (string) $request->query('token', '');
+    if (! hash_equals('gate-offline-6f2c9a4e8b1d7c3a', $token)) {
+        abort(404);
+    }
+
+    $migration = '2026_10_29_000001_add_offline_to_gate_logs_table';
+    $path = database_path('migrations/'.$migration.'.php');
+
+    if (! is_file($path)) {
+        return response('Migracijski fajl nije na serveru: '.$migration.'.php', 500)
+            ->header('Content-Type', 'text/plain; charset=UTF-8');
+    }
+
+    $lines = [];
+
+    try {
+        if (! Schema::hasColumn('gate_logs', 'offline')) {
+            $exit = Artisan::call('migrate', [
+                '--path' => $path,
+                '--realpath' => true,
+                '--force' => true,
+            ]);
+            $output = trim(Artisan::output());
+            if ($output !== '') {
+                $lines[] = $output;
+            }
+            if ($exit !== 0 || ! Schema::hasColumn('gate_logs', 'offline')) {
+                return response(implode("\n", $lines)."\nKolona gate_logs.offline nije dodana. Ništa drugo nije dirano.", 500)
+                    ->header('Content-Type', 'text/plain; charset=UTF-8');
+            }
+            $lines[] = 'Dodana je kolona gate_logs.offline (podrazumijevano 0). Ostale kolone nisu mijenjane.';
+        } else {
+            $lines[] = 'Kolona gate_logs.offline već postoji.';
+        }
+
+        $recorded = DB::table('migrations')->where('migration', $migration)->exists();
+        if (! $recorded) {
+            $batch = ((int) DB::table('migrations')->max('batch')) + 1;
+            DB::table('migrations')->insert([
+                'migration' => $migration,
+                'batch' => $batch,
+            ]);
+        }
+
+        $lines[] = 'Postojeći podaci nisu brisani.';
+    } catch (\Throwable $e) {
+        return response("Greška: {$e->getMessage()}\nNišta drugo nije dirano.", 500)
+            ->header('Content-Type', 'text/plain; charset=UTF-8');
+    }
+
+    return response(implode("\n", $lines), 200)
+        ->header('Content-Type', 'text/plain; charset=UTF-8');
+});
 
 
 

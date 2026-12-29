@@ -181,8 +181,15 @@ class KapijaController extends Controller
         $date = (string) ($request->query('date') ?: Carbon::now(config('app.timezone'))->toDateString());
         $tolerance = (int) ($request->query('tolerance') ?: GateComparisonService::DEFAULT_TOLERANCE_MINUTES);
 
-        $employeeIds = $this->scopedEmployeeQuery($request->user())->pluck('id');
+        $employeeIds = $this->visibleEmployeeQuery($request->user())->pluck('id');
         $report = $service->buildDailyReport($date, $tolerance, $employeeIds);
+        $editableEmployeeIds = $this->editableEmployeeIds($request->user());
+        $report['rows'] = collect($report['rows'])->map(function (array $row) use ($editableEmployeeIds) {
+            $row['can_edit'] = $editableEmployeeIds === null
+                || in_array((int) $row['employee_id'], $editableEmployeeIds, true);
+
+            return $row;
+        })->all();
 
         return Inertia::render('Kapija/Poredjenje', array_merge($report, [
             'from_hr' => true,
@@ -197,6 +204,7 @@ class KapijaController extends Controller
             'employee_id' => ['required', 'integer'],
             'attendance_id' => ['nullable', 'integer'],
             'date' => ['required', 'date'],
+            'report_date' => ['nullable', 'date'],
             'time' => ['required', 'date_format:H:i'],
             'tolerance' => ['nullable', 'integer', 'min:0'],
         ]);
@@ -261,7 +269,7 @@ class KapijaController extends Controller
             }
         }
 
-        return $this->redirectToComparison($validated['date'], $validated['tolerance'] ?? null);
+        return $this->redirectToComparison($validated['report_date'] ?? $validated['date'], $validated['tolerance'] ?? null);
     }
 
     public function updateComparison(Request $request, SihtericaAuditLogger $audit)
@@ -271,6 +279,7 @@ class KapijaController extends Controller
             'event' => ['required', 'in:in,out'],
             'id' => ['required', 'integer'],
             'date' => ['required', 'date'],
+            'report_date' => ['nullable', 'date'],
             'time' => ['required', 'date_format:H:i'],
             'tolerance' => ['nullable', 'integer', 'min:0'],
         ]);
@@ -315,7 +324,7 @@ class KapijaController extends Controller
             $audit->logUpdated($request->user(), $record->fresh(), $before, $request);
         }
 
-        return $this->redirectToComparison($validated['date'], $validated['tolerance'] ?? null);
+        return $this->redirectToComparison($validated['report_date'] ?? $validated['date'], $validated['tolerance'] ?? null);
     }
 
     public function deleteComparison(Request $request, SihtericaAuditLogger $audit)
