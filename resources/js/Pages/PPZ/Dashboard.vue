@@ -32,6 +32,27 @@ const options = [
     tone: 'from-amber-500 to-orange-600',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" class="h-10 w-10" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 17v-2a4 4 0 014-4h6M7 7h10M7 11h8m-8 4h5m-3 6H7a4 4 0 01-4-4V7a4 4 0 014-4h10a4 4 0 014 4v2" /></svg>`,
   },
+  {
+    name: 'Treća lica',
+    description: 'Eksterne firme, najave ulaska radnika i vozila (Obrazac 8.4.01.5) i kartice lica.',
+    link: route('treca-lica.najave.index'),
+    tone: 'from-rose-500 to-pink-600',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" class="h-10 w-10" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" /></svg>`,
+  },
+  {
+    name: 'Evidencija posjeta',
+    description: 'Svi ulazi i izlazi trećih lica, redovni i hitni, s filterima i izvozom u Excel.',
+    link: route('treca-lica.posjete.index'),
+    tone: 'from-sky-500 to-cyan-600',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" class="h-10 w-10" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" /></svg>`,
+  },
+  {
+    name: 'Hitni ulazi',
+    description: 'Zahtjevi za hitni ulaz nenajavljenih lica: odobravanje i odbijanje.',
+    link: route('treca-lica.hitni.index'),
+    tone: 'from-red-500 to-rose-600',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" class="h-10 w-10" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" /></svg>`,
+  },
 ]
 </script>
 

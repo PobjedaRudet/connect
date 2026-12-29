@@ -7,6 +7,9 @@ use App\Models\AttendanceRecord;
 use App\Models\Employee;
 use App\Models\GateLog;
 use App\Models\Pass;
+use App\Models\ThirdPartyAnnouncement;
+use App\Models\ThirdPartyEmergencyRequest;
+use App\Models\ThirdPartyVisit;
 use App\Services\GateComparisonService;
 use App\Services\SihtericaAuditLogger;
 use Carbon\Carbon;
@@ -22,9 +25,66 @@ class KapijaController extends Controller
         return Inertia::render('Kapija');
     }
 
-    public function data()
+    /** Funkcije koje na /kapija vide dugme i zahtjeve za hitni ulaz trećih lica. */
+    private const HITNI_ULAZ_FUNKCIJE = ['Kapija', 'Šef PPZ', 'PPZ'];
+
+    /**
+     * Treća lica: današnji zahtjevi za hitni ulaz (isto kao na ekranu Kapija za treća lica).
+     */
+    private function emergencyRequestsToday(): array
+    {
+        return ThirdPartyEmergencyRequest::query()
+            ->forGateToday()
+            ->with(['requestedBy:id,name', 'decidedBy:id,name', 'visit:id,entered_at,exited_at'])
+            ->orderByRaw("case status when 'pending' then 0 when 'approved' then 1 else 2 end")
+            ->orderByDesc('created_at')
+            ->get()
+            ->map(fn (ThirdPartyEmergencyRequest $r) => $r->toListPayload())
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Treća lica: najave koje danas važe, s brojem lica i brojem njih u krugu (3 upita).
+     */
+    private function activeThirdPartyAnnouncements(): array
+    {
+        $announcements = ThirdPartyAnnouncement::query()
+            ->active()
+            ->with('company:id,name')
+            ->withCount(['persons', 'vehicles'])
+            ->orderBy('valid_to')
+            ->orderBy('id')
+            ->limit(30)
+            ->get();
+
+        $inPremises = ThirdPartyVisit::query()
+            ->open()
+            ->whereIn('announcement_id', $announcements->pluck('id'))
+            ->selectRaw('announcement_id, count(*) as total')
+            ->groupBy('announcement_id')
+            ->pluck('total', 'announcement_id');
+
+        return $announcements->map(fn (ThirdPartyAnnouncement $a) => [
+            'id' => (int) $a->id,
+            'form_number' => $a->form_number,
+            'company' => $a->company?->name,
+            'service' => $a->service,
+            'valid_to' => $a->valid_to?->format('d.m.Y.'),
+            'persons' => (int) $a->persons_count,
+            'vehicles' => (int) $a->vehicles_count,
+            'in_premises' => (int) ($inPremises[$a->id] ?? 0),
+        ])->values()->all();
+    }
+
+    public function data(Request $request)
     {
         $today = Carbon::today();
+
+        $user = $request->user();
+        // Hitni ulaz traže iste funkcije kao na ekranu Kapija za treća lica (rute to i provjeravaju).
+        $canEmergency = $user && (!empty($user->isadmin)
+            || in_array(trim((string) $user->funkcija), self::HITNI_ULAZ_FUNKCIJE, true));
 
         // Statistics
         $totalEmployees = Employee::where(function ($q) {
@@ -88,6 +148,12 @@ class KapijaController extends Controller
             ],
             'recentRecords' => $recentRecords,
             'passes'        => $passes,
+            // Treća lica: broj otvorenih posjeta (redovnih i hitnih).
+            'thirdPartiesPresent' => ThirdPartyVisit::query()->open()->count(),
+            // Aktivne najave vidi svako ko može otvoriti dashboard /kapija.
+            'thirdPartyAnnouncements' => $this->activeThirdPartyAnnouncements(),
+            'canEmergency' => $canEmergency,
+            'emergencyRequests' => $canEmergency ? $this->emergencyRequestsToday() : [],
         ]);
     }
 

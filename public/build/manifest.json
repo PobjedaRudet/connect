@@ -119,9 +119,12 @@
       "resources/js/app.js"
     ]
   },
-  "_PpzNav-55AUkzSk.css": {
-    "file": "assets/PpzNav-55AUkzSk.css",
-    "src": "_PpzNav-55AUkzSk.css"
+  "_Pagination-CSMxWJtn.js": {
+    "file": "assets/Pagination-CSMxWJtn.js",
+    "name": "Pagination",
+    "imports": [
+      "resources/js/app.js"
+    ]
   },
   "_PpzNav-bPm3Mecf.js": {
     "file": "assets/PpzNav-bPm3Mecf.js",
@@ -131,7 +134,7 @@
       "__plugin-vue_export-helper-DlAUqK2U.js"
     ],
     "css": [
-      "assets/PpzNav-55AUkzSk.css"
+      "assets/PpzNav-BjL8ID2G.css"
     ]
   },
   "_PrimaryButton-ftB7nbAx.js": {
@@ -180,6 +183,13 @@
     "imports": [
       "resources/js/app.js",
       "_DateInput-MlCGdHm8.js"
+    ]
+  },
+  "_TrecaLicaNav-l57Qeskz.js": {
+    "file": "assets/TrecaLicaNav-l57Qeskz.js",
+    "name": "TrecaLicaNav",
+    "imports": [
+      "resources/js/app.js"
     ]
   },
   "__plugin-vue_export-helper-DlAUqK2U.js": {
@@ -1478,6 +1488,7 @@
       "resources/js/Pages/HR/OdobravanjeIzlaznica.vue",
       "resources/js/Pages/HR/OdobreneIzlaznice.vue",
       "resources/js/Pages/HR/PrekovremeniIskoristenje.vue",
+      "resources/js/Pages/HR/PrekovremeniOdobravanje.vue",
       "resources/js/Pages/HR/PrekovremeniSati.vue",
       "resources/js/Pages/HR/PutniNalozi.vue",
       "resources/js/Pages/HR/Sihterica.vue",
@@ -1527,8 +1538,25 @@
       "resources/js/Pages/Proizvodi/ListaProizvoda.vue",
       "resources/js/Pages/Proizvodi/NoviProizvod.vue",
       "resources/js/Pages/Proizvodi/UrediProizvod.vue",
+      "resources/js/Pages/Rizici/Index.vue",
+      "resources/js/Pages/Rizici/Obrazac.vue",
+      "resources/js/Pages/Rizici/Odjel.vue",
+      "resources/js/Pages/Rizici/Postavke.vue",
+      "resources/js/Pages/Rizici/Show.vue",
+      "resources/js/Pages/Rizici/Unos/Index.vue",
+      "resources/js/Pages/Rizici/Zapisnik.vue",
       "resources/js/Pages/Sector/Hr.vue",
-      "resources/js/Pages/TermsOfService.vue"
+      "resources/js/Pages/TermsOfService.vue",
+      "resources/js/Pages/TrecaLica/Firme/Index.vue",
+      "resources/js/Pages/TrecaLica/Hitni.vue",
+      "resources/js/Pages/TrecaLica/Kapija.vue",
+      "resources/js/Pages/TrecaLica/Lica/Index.vue",
+      "resources/js/Pages/TrecaLica/Lica/Show.vue",
+      "resources/js/Pages/TrecaLica/Najave/Form.vue",
+      "resources/js/Pages/TrecaLica/Najave/Index.vue",
+      "resources/js/Pages/TrecaLica/Posjete.vue",
+      "resources/js/Pages/TrecaLica/Postavke.vue",
+      "resources/js/Pages/TrecaLica/UKrugu.vue"
     ],
     "css": [
       "assets/app-_9YANvyw.css"

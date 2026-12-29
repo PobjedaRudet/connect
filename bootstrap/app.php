@@ -30,6 +30,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'adminOrFunkcije' => AdminOrFunkcije::class,
             'bossOrAdmin' => BossOrAdmin::class,
             'adminOnly' => AdminOnly::class,
+            'riskDepartment' => \App\Http\Middleware\EnsureRiskDepartmentAccess::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {

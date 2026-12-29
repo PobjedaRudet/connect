@@ -41,6 +41,7 @@ class OvertimeService
                 $join->on('alloc.attendance_overtime_id', '=', 'attendance_overtimes.id');
             })
             ->where('attendance_overtimes.employee_id', $employeeId)
+            ->where('attendance_overtimes.status', AttendanceOvertime::STATUS_APPROVED)
             ->whereDate('attendance_overtimes.work_date', '<=', $usageDate)
             ->orderBy('attendance_overtimes.work_date')
             ->orderBy('attendance_overtimes.id')
@@ -134,6 +135,7 @@ class OvertimeService
     {
         $records = AttendanceOvertime::query()
             ->whereIn('employee_id', $employeeIds)
+            ->where('status', AttendanceOvertime::STATUS_APPROVED)
             ->whereBetween('work_date', [$monthStart->toDateString(), $monthEnd->toDateString()])
             ->orderBy('employee_id')
             ->orderBy('work_date')
