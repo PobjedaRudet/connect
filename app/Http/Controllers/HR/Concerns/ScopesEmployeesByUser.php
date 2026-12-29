@@ -173,6 +173,30 @@ trait ScopesEmployeesByUser
     }
 
     /**
+     * Ograniči zapise vezane za radnika (bolovanja, rješenja) na one koje korisnik smije vidjeti:
+     * aktivni radnici iz visibleEmployeeQuery, plus neaktivni kojima je korisnik nadležna osoba.
+     */
+    protected function constrainToAccessibleEmployees(Builder $relatedQuery, ?User $user): void
+    {
+        if ($this->hasGlobalEmployeeAccess($user)) {
+            return;
+        }
+
+        if (!$user) {
+            $relatedQuery->whereRaw('0 = 1');
+
+            return;
+        }
+
+        $visibleIds = $this->visibleEmployeeQuery($user)->pluck('id');
+
+        $relatedQuery->where(function (Builder $q) use ($visibleIds, $user) {
+            $q->whereIn('employee_id', $visibleIds)
+                ->orWhereHas('employee', fn (Builder $employee) => $this->whereUserAssigned($employee, $user, false));
+        });
+    }
+
+    /**
      * Check whether the given user may edit the specified employee.
      */
     protected function canAccessEmployee(?User $user, int $employeeId): bool

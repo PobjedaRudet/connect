@@ -33,6 +33,7 @@ const sections = [
       { title: 'Masovna dodjela statusa', href: route('hr.statusi.masovno') },
       { title: 'Prekovremeni sati', href: route('hr.prekovremeni-sati') },
       { title: 'Stimulacija', href: route('hr.stimulacija') },
+      { title: 'Odobravanje prekovremenih', href: route('hr.prekovremeni.odobravanje') },
       { title: 'Iskorištenje prekovremenih', href: route('hr.prekovremeni.iskoristenje') },
       { title: 'Odjeli i smjene', href: route('hr.smjene.dodjela') },
     ],

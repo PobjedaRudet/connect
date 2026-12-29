@@ -47,10 +47,6 @@ class AnnualLeaveDecisionPagesController extends Controller
             ])
             ->values();
 
-        $visibleEmployeeIds = $this->visibleEmployeeQuery($user)
-            ->pluck('id')
-            ->map(fn ($id) => (int) $id)
-            ->all();
         $editableEmployeeIds = $this->editableEmployeeIds($user);
 
         $rowsQuery = AnnualLeaveDecision::query()
@@ -59,13 +55,7 @@ class AnnualLeaveDecisionPagesController extends Controller
             ->orderByDesc('year')
             ->orderByDesc('id');
 
-        if (!$this->hasGlobalEmployeeAccess($user)) {
-            if (empty($visibleEmployeeIds)) {
-                $rowsQuery->whereRaw('1 = 0');
-            } else {
-                $rowsQuery->whereIn('employee_id', $visibleEmployeeIds);
-            }
-        }
+        $this->constrainToAccessibleEmployees($rowsQuery, $user);
 
         $decisions = $rowsQuery
             ->paginate(self::LIST_PER_PAGE)

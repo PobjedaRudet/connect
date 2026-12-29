@@ -355,6 +355,7 @@ class WeekendAttendanceModesTest extends TestCase
             $table->unsignedBigInteger('employee_id');
             $table->date('work_date');
             $table->integer('overtime_minutes');
+            $table->string('status', 20)->default('pending');
             $table->timestamps();
         });
 

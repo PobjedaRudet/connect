@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AnnualLeaveDecision;
 use App\Models\Employee;
 use App\Models\SickLeave;
 use App\Models\User;
@@ -22,6 +23,8 @@ class SickLeaveAccessTest extends TestCase
     protected function tearDown(): void
     {
         Schema::dropIfExists('sick_leaves');
+        Schema::dropIfExists('annual_leave_usages');
+        Schema::dropIfExists('annual_leave_decisions');
         Schema::dropIfExists('employees');
         Schema::dropIfExists('sessions');
         Schema::dropIfExists('password_reset_tokens');
@@ -89,6 +92,39 @@ class SickLeaveAccessTest extends TestCase
                 ->has('rows', 1)
                 ->where('rows.0.id', $leave->id)
                 ->where('rows.0.employee_id', $supervised->id)
+            );
+    }
+
+    public function test_hr_user_sees_decisions_of_inactive_supervised_employee_only(): void
+    {
+        $hr = $this->makeHrUser();
+        $ids = [];
+        foreach (['nadlezni' => [$hr->id], 'tudji' => []] as $key => $nadlezne) {
+            $employee = Employee::create([
+                'empID' => 1100 + count($ids),
+                'firstName' => 'Neaktivan',
+                'lastName' => $key,
+                'Active' => false,
+                'nadlezne_osobe' => $nadlezne,
+            ]);
+            $ids[$key] = AnnualLeaveDecision::create([
+                'employee_id' => $employee->id,
+                'year' => 2026,
+                'part' => 'ljetni',
+                'granted_days' => 10,
+            ])->id;
+        }
+
+        $this->withoutVite();
+
+        $this->actingAs($hr)
+            ->get(route('hr.godisnji.rjesenja.lista'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('HR/GodisnjiRjesenjaLista')
+                ->has('decisions.data', 1)
+                ->where('decisions.data.0.id', $ids['nadlezni'])
+                ->where('decisions.data.0.can_edit', false)
             );
     }
 
@@ -171,6 +207,8 @@ class SickLeaveAccessTest extends TestCase
     private function createMinimalSchema(): void
     {
         Schema::dropIfExists('sick_leaves');
+        Schema::dropIfExists('annual_leave_usages');
+        Schema::dropIfExists('annual_leave_decisions');
         Schema::dropIfExists('employees');
         Schema::dropIfExists('sessions');
         Schema::dropIfExists('password_reset_tokens');
@@ -214,11 +252,35 @@ class SickLeaveAccessTest extends TestCase
             $table->unsignedBigInteger('empID')->unique();
             $table->string('rfid_code', 50)->nullable();
             $table->json('nadlezne_osobe')->nullable();
+            $table->json('pass_approvers')->nullable();
+            $table->string('dept')->nullable();
+            $table->string('email')->nullable();
             $table->string('lastName', 100);
             $table->string('firstName', 100);
             $table->string('middleName', 100)->nullable();
             $table->boolean('Active')->default(true);
             $table->timestamps();
+        });
+
+        Schema::create('annual_leave_decisions', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('employee_id')->constrained()->cascadeOnDelete();
+            $table->unsignedSmallInteger('year');
+            $table->string('part', 20)->default('ljetni');
+            $table->string('decision_number', 50)->nullable();
+            $table->date('decision_date')->nullable();
+            $table->date('valid_from')->nullable();
+            $table->date('valid_to')->nullable();
+            $table->decimal('granted_days', 5, 2)->default(0);
+            $table->decimal('carried_over_days', 5, 2)->default(0);
+            $table->text('note')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('annual_leave_usages', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('annual_leave_decision_id')->constrained()->cascadeOnDelete();
+            $table->decimal('days', 5, 2);
         });
 
         Schema::create('sick_leaves', function (Blueprint $table) {

@@ -45,7 +45,7 @@ No open bug tracker file exists in the repository. Older defects that were fixed
 - Authorization is copied as funkcija strings on each route. One renamed funkcija requires a route edit and a database update.
 - Large controllers (`ApprovalController`, `SihtericaController`, `ProductionOrderController`) mix HTTP, mail, and rules.
 - Two attendance models (`Attendance` and `AttendanceRecord`). New work should use the one the šihterica already uses (`AttendanceRecord`) unless a task is about the old resource.
-- Committed `public/build` can diverge from `resources/js`.
+- Committed `public/build` can diverge from `resources/js`. After a merge that touches it, run `npm run build` instead of resolving conflicts by hand. A mixed `manifest.json` breaks every page (2026-12-29).
 - PHPUnit covers risk, third parties, overtime approval, and sick-leave access. It does not cover šihterica hour math, the approval chain, or gate scans.
 - Breeze is in `require-dev` while the app uses Jetstream. Dead dependency unless something still includes Breeze stubs.
 - `README.md` is the Laravel skeleton text.

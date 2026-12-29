@@ -26,6 +26,7 @@ class OvertimeApprovalTest extends TestCase
     {
         Schema::dropIfExists('overtime_usage_allocations');
         Schema::dropIfExists('overtime_usages');
+        Schema::dropIfExists('attendance_stimulations');
         Schema::dropIfExists('attendance_overtimes');
         Schema::dropIfExists('attendance_records');
         Schema::dropIfExists('employees');
@@ -96,8 +97,8 @@ class OvertimeApprovalTest extends TestCase
     {
         $approver = User::factory()->create(['funkcija' => 'HR', 'isadmin' => false]);
         $employee = $this->makeEmployee(2005, [$approver->id]);
-        $toApprove = $this->makeOvertime($employee->id, '2026-11-07', 45, AttendanceOvertime::STATUS_PENDING);
-        $toReject = $this->makeOvertime($employee->id, '2026-11-08', 30, AttendanceOvertime::STATUS_PENDING);
+        $toApprove = $this->makeOvertime($employee->id, '2026-11-10', 45, AttendanceOvertime::STATUS_PENDING);
+        $toReject = $this->makeOvertime($employee->id, '2026-11-11', 30, AttendanceOvertime::STATUS_PENDING);
 
         $this->actingAs($approver)
             ->post(route('hr.prekovremeni.odobri', $toApprove))
@@ -172,6 +173,7 @@ class OvertimeApprovalTest extends TestCase
     {
         Schema::dropIfExists('overtime_usage_allocations');
         Schema::dropIfExists('overtime_usages');
+        Schema::dropIfExists('attendance_stimulations');
         Schema::dropIfExists('attendance_overtimes');
         Schema::dropIfExists('attendance_records');
         Schema::dropIfExists('employees');
@@ -249,6 +251,15 @@ class OvertimeApprovalTest extends TestCase
             $table->string('decision_note', 500)->nullable();
             $table->timestamps();
             $table->unique('attendance_record_id');
+        });
+
+        Schema::create('attendance_stimulations', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('attendance_record_id')->unique()->constrained('attendance_records')->cascadeOnDelete();
+            $table->foreignId('employee_id')->constrained('employees')->cascadeOnDelete();
+            $table->date('work_date');
+            $table->integer('minutes');
+            $table->timestamps();
         });
 
         Schema::create('overtime_usages', function (Blueprint $table) {

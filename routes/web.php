@@ -475,6 +475,9 @@ Route::middleware('auth', 'adminOrFunkcije:HR,Šef HR,IT,Radnik, Šef PPZ,Šef f
         // Prekovremeni sati
         Route::get('/hr/prekovremeni-sati', [OvertimePagesController::class, 'index'])->name('hr.prekovremeni-sati');
         Route::get('/hr/stimulacija', [StimulationPagesController::class, 'index'])->name('hr.stimulacija');
+        Route::get('/hr/prekovremeni-odobravanje', [OvertimeApprovalPagesController::class, 'index'])->name('hr.prekovremeni.odobravanje');
+        Route::post('/hr/prekovremeni-odobravanje/{overtime}/odobri', [OvertimeApprovalPagesController::class, 'approve'])->name('hr.prekovremeni.odobri');
+        Route::post('/hr/prekovremeni-odobravanje/{overtime}/odbij', [OvertimeApprovalPagesController::class, 'reject'])->name('hr.prekovremeni.odbij');
         Route::get('/hr/prekovremeni-iskoristenje', [OvertimeUsagePagesController::class, 'index'])->name('hr.prekovremeni.iskoristenje');
         Route::post('/hr/prekovremeni-iskoristenje', [OvertimeUsagePagesController::class, 'store'])->name('hr.prekovremeni.iskoristenje.store');
 
